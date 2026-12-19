@@ -174,6 +174,7 @@ final class MobileUi {
                     c.drawArc(4,4,21,21,215,315,false,paint);path(c,3,4,3,10,9,10);path(c,12,7,12,13,16,15);break;
                 case "back":path(c,15,4,7,12,15,20);break;
                 case "chevron":path(c,9,5,16,12,9,19);break;
+                case "chevron_down":path(c,5,9,12,16,19,9);break;
                 case "home":path(c,2,11,12,3,22,11);path(c,5,9,5,21,10,21,10,14,14,14,14,21,19,21,19,9);break;
                 case "drive":path(c,2,14,5,5,19,5,22,14);c.drawRoundRect(2,13,22,20,2,2,paint);c.drawPoint(6,16.5f,paint);break;
                 case "up":path(c,5,11,12,4,19,11);path(c,12,4,12,20);break;

@@ -975,6 +975,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             }
         });controls.setHostPlatform(hostPlatform);controls.setRelative(sessionDefaults.getBoolean("relativeMouse",true));controls.setMuted(muted);controls.videoSettings(videoSettings);controls.displayResolutions(displayResolutions,selectedDisplay);root.addView(controls,new LinearLayout.LayoutParams(-1,-1));getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         controls.setVirtualMouseVisible(virtualMousePreference.visible());
+        controls.setDockInsetListener(this::updateVideoDockInset);
         controls.attachGamePad(session,video,sessionDefaults);
         video.videoBottomChanged = controls::videoBottomChanged;
         controls.attachMouseBar(safeArea,safeArea.indexOfChild(root),new VirtualMouseBar(ui,video.mouseInput));
@@ -989,6 +990,18 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         });
         pictureInPicture.connected();updatePictureInPicture();
         syncKeyboardCapture();
+    }
+    private void updateVideoDockInset(int inset) {
+        if (video == null) return;
+        Runnable apply = () -> {
+            if (video == null) return;
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) video.getLayoutParams();
+            if (lp == null || lp.bottomMargin == inset) return;
+            lp.bottomMargin = inset;
+            video.setLayoutParams(lp);
+        };
+        if (video.isInLayout()) video.post(apply);
+        else apply.run();
     }
     private void confirmDisconnect() {
         if (!ready || session == null || disconnectDialog != null) return;

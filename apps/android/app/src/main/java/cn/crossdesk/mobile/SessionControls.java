@@ -51,6 +51,9 @@ final class SessionControls extends FrameLayout {
     private LinearLayout menu;
     private final RemoteKeyboard keyboard;
     private final IntConsumer keyboardInsetChanged;
+    private IntConsumer dockInsetChanged;
+    private int lastReportedDockInset = -1;
+    private static final String DOCK_COLLAPSED_KEY = "dockCollapsed";
     private VirtualMouseBar mouseBar;
     private boolean regularMouseVisible = true, gameMouseVisible, pictureInPicture;
     private boolean dockCollapsed;
@@ -168,10 +171,7 @@ final class SessionControls extends FrameLayout {
 
         quickBar = new SessionQuickBar(context, ui, keyboard.shortcutStore(), new SessionQuickBar.Callbacks() {
             @Override public void onCollapse() {
-                dockCollapsed = true;
-                updateDockAndOrb();
-                positionMouse();
-                positionPrivacyNotice();
+                setDockCollapsed(true);
             }
             @Override public void onShortcut(RemoteShortcuts.Item item) { dispatchShortcut(item); }
             @Override public void onManageShortcuts() { openShortcutManager(); }
@@ -239,10 +239,7 @@ final class SessionControls extends FrameLayout {
             if (menu != null) {
                 closeMenu();
             } else if (dockCollapsed && !gameActive && getHeight() >= ui.dp(420)) {
-                dockCollapsed = false;
-                updateDockAndOrb();
-                positionMouse();
-                positionPrivacyNotice();
+                setDockCollapsed(false);
             } else {
                 openMenu("controls", null);
             }
@@ -277,6 +274,35 @@ final class SessionControls extends FrameLayout {
         keyboard.openShortcutManager();
     }
 
+    void setDockInsetListener(IntConsumer listener) {
+        dockInsetChanged = listener;
+        lastReportedDockInset = -1;
+        notifyDockInset();
+    }
+
+    private void setDockCollapsed(boolean collapsed) {
+        dockCollapsed = collapsed;
+        if (inputDefaults != null) {
+            inputDefaults.edit().putBoolean(DOCK_COLLAPSED_KEY, collapsed).apply();
+        }
+        updateDockAndOrb();
+        positionMouse();
+        positionPrivacyNotice();
+    }
+
+    private void notifyDockInset() {
+        if (dockInsetChanged == null) return;
+        int inset = 0;
+        if (dockShown()) {
+            inset = quickBar.getHeight();
+            if (inset <= 0) inset = quickBar.getMeasuredHeight();
+        }
+        if (inset != lastReportedDockInset) {
+            lastReportedDockInset = inset;
+            dockInsetChanged.accept(inset);
+        }
+    }
+
     private boolean dockShown() {
         return !pictureInPicture && !gameActive && !keyboard.isOpen()
                 && !dockCollapsed && getHeight() >= ui.dp(420)
@@ -296,6 +322,7 @@ final class SessionControls extends FrameLayout {
         orb.setVisibility(showOrb ? VISIBLE : GONE);
         if (showOrb) updateOrbIdleTimer();
         else removeCallbacks(hideIdleOrb);
+        notifyDockInset();
     }
 
     private void updateStatusBar() {
@@ -364,6 +391,7 @@ final class SessionControls extends FrameLayout {
         gameSession = session;
         gameVideo = video;
         inputDefaults = defaults;
+        dockCollapsed = defaults != null && defaults.getBoolean(DOCK_COLLAPSED_KEY, false);
         gameMouseVisible = defaults.getBoolean(VirtualMousePreference.GAME_KEY, false);
         if (!session.isViewOnly() && defaults.getBoolean("gameMode", false)) setGameActive(true);
         refreshTouchCapability();
@@ -1115,6 +1143,7 @@ final class SessionControls extends FrameLayout {
         // Keep keyboardInset strictly tied to the soft/PC keyboard so RemoteViewport anchor math stays intact.
         keyboardInsetChanged.accept(keyboard.isOpen() ? getHeight() - keyboard.getTop() : 0);
         updateDockAndOrb();
+        notifyDockInset();
         layoutOrb();
         // New/rebuilt menus have real dimensions now; position them in the same frame.
         positionMenu();
