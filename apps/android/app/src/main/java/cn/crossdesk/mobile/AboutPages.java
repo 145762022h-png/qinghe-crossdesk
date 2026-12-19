@@ -74,7 +74,7 @@ final class AboutPages {
         version.addView(downloadButton);
         cancelDownload = ui.action(L10n.tr("取消"), ui.blue, installer::cancelDownload);
         version.addView(cancelDownload);
-        checkButton=ui.action(L10n.tr("检查更新"),ui.blue,activity::checkAppUpdates);checkButton.setVisibility(View.GONE);version.addView(checkButton);renderUpdates();
+        checkButton=ui.action(L10n.tr("检查更新"),ui.blue,activity::checkAppUpdates);version.addView(checkButton);renderUpdates();
         ui.divider(version);
         actionLink(version,L10n.tr("访问下载中心"),()->open("https://remote.4qi.cn/"));
         ui.divider(version);
