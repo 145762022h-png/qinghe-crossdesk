@@ -24,36 +24,35 @@ final class MobileUi {
         TypedValue value=new TypedValue();
         dark=context.getTheme().resolveAttribute(R.attr.appDarkTheme,value,true)&&value.data!=0;
         background=context.getColor(dark?R.color.app_background_dark:R.color.app_background_light);
-        surface=dark?0xFF232427:Color.WHITE;
-        input=dark?0xFF2D2F33:background;
-        ink=dark?0xFFECEDEF:0xFF1C1C1E;
-        secondary=dark?0xFFB2B5BD:0xFF737378;
-        mutedIcon=dark?0xFFBCBFC6:0xFFB7B7BD;
-        line=dark?0xFF393B40:0xFFE2E2E7;
-        blue=dark?0xFF82ADFF:0xFF2E7ADB;
-        red=dark?0xFFFF9799:DANGER_FILL;
-        green=dark?0xFF9AE1BC:0xFF248A3D;
-        primaryFill=dark?0xFF3567DB:0xFF276FD0;
-        control=dark?0xFF303236:0xFFE9E9EF;
+        surface=dark?0xFF121A24:Color.WHITE;
+        input=dark?0xFF1A2433:0xFFF1F5FA;
+        ink=dark?0xFFF1F5F9:0xFF0F172A;
+        secondary=dark?0xFF94A3B8:0xFF526074;
+        mutedIcon=dark?0xFF64748B:0xFF8B97A8;
+        line=dark?0xFF243040:0xFFE2EAF4;
+        blue=dark?0xFF60A5FA:0xFF0F62D6;
+        red=dark?0xFFFF878B:DANGER_FILL;
+        green=dark?0xFF34D399:0xFF0D8A55;
+        primaryFill=dark?0xFF2563EB:0xFF0F62D6;
+        control=dark?0xFF182231:0xFFEAF0F8;
         selection=dark?primaryFill:Color.WHITE;
-        accentSurface=dark?0xFF24344F:0xFFD5E7FF;
-        warning=dark?0xFFFFDA9F:0xFF955500;
-        warningSurface=dark?0xFF463827:0xFFFFEBD2;
-        errorSurface=dark?0xFF43292E:0xFFFFE8E6;
-        successSurface=dark?0xFF20382D:0xFFE5F4E8;
+        accentSurface=dark?0xFF172A45:0xFFEAF2FF;
+        warning=dark?0xFFFCD34D:0xFF8A5508;
+        warningSurface=dark?0xFF3B2F16:0xFFFFF4DB;
+        errorSurface=dark?0xFF3B1D24:0xFFFEECEE;
+        successSurface=dark?0xFF123127:0xFFE7F7EF;
     }
     int dp(float value) { return Math.round(value*context.getResources().getDisplayMetrics().density); }
     GradientDrawable background(int color,int radius) {
         GradientDrawable shape=new GradientDrawable();shape.setColor(color);shape.setCornerRadius(dp(radius));return shape;
     }
     Drawable fieldBackground(){
-        if(!dark)return background(input,12);
         StateListDrawable states=new StateListDrawable();
-        GradientDrawable focused=background(0xFF292C32,12);
+        GradientDrawable focused=background(dark?0xFF1E2B3D:Color.WHITE,12);
         focused.setStroke(dp(2),blue);
         states.addState(new int[]{android.R.attr.state_focused},focused);
         GradientDrawable normal=background(input,12);
-        normal.setStroke(dp(1),line);
+        normal.setStroke(dp(1),dark?line:0xFFE6EDF6);
         states.addState(new int[]{},normal);
         return states;
     }
@@ -91,17 +90,23 @@ final class MobileUi {
     TextView primary(String title,Runnable click) {
         TextView v=action(title,Color.WHITE,click);
         v.setMaxLines(2);v.setAutoSizeTextTypeUniformWithConfiguration(11,16,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-        if(dark) v.setBackground(background(primaryFill,12));
-        else {
-            GradientDrawable fill=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{primaryFill,0xFF1F61C7});
+        if(dark) {
+            GradientDrawable fill=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xFF3B82F6,0xFF2563EB});
+            fill.setCornerRadius(dp(12));
+            v.setBackground(fill);
+        } else {
+            GradientDrawable fill=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xFF1B72E8,0xFF0F62D6});
             fill.setCornerRadius(dp(12));
             v.setBackground(fill);
         }
         return v;
     }
     View iconButton(String icon,String label,Runnable click) {
-        FrameLayout box=new FrameLayout(context);box.setBackground(background(surface,10));
-        Icon glyph=new Icon(context,icon,ink);FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER);box.addView(glyph,p);
+        FrameLayout box=new FrameLayout(context);
+        GradientDrawable bg=background(dark?0xFF182231:0xCCFFFFFF,10);
+        bg.setStroke(dp(1),dark?line:0xFFCBD8E8);
+        box.setBackground(bg);
+        Icon glyph=new Icon(context,icon,ink);FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(dp(20),dp(20),Gravity.CENTER);box.addView(glyph,p);
         box.setContentDescription(label);box.setClickable(true);box.setFocusable(true);box.setOnClickListener(v->click.run());return box;
     }
     Icon icon(String name,int color) { return new Icon(context,name,color); }

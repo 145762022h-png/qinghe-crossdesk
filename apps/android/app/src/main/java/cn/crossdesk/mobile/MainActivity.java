@@ -485,25 +485,36 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     private void home(String message){
         backAction=null;updateHomeOrientation();installRoot("home",false);
-        LinearLayout toolbar=row();toolbar.setPadding(dp(20),0,dp(20),0);root.addView(toolbar,ui.size(-1,56));
-        signalBadge=text("",12,true);signalBadge.setGravity(Gravity.CENTER);signalBadge.setPadding(dp(11),0,dp(11),0);signalBadge.setSingleLine(true);
-        signalBadge.setOnClickListener(v->{
-            if(!preferences.getBoolean("networkConsent",false))consent(this::renderSignaling);
-            else if(signalState==1)toast(L10n.tr("已连接 ")+serverKey());
-            else {stopSignaling();ensureSignaling();}
-        });renderSignaling();toolbar.addView(signalBadge,ui.size(-2,34));toolbar.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
-        FrameLayout announcementButton=(FrameLayout)ui.iconButton("envelope",L10n.tr("通知公告"),this::announcements);announcementButton.setClipChildren(false);toolbar.setClipChildren(false);toolbar.setClipToPadding(false);
+        LinearLayout header=column();header.setPadding(dp(20),dp(6),dp(20),dp(6));header.setClipChildren(false);header.setClipToPadding(false);root.addView(header,ui.size(-1,-2));
+        LinearLayout toolbar=row();toolbar.setClipChildren(false);toolbar.setClipToPadding(false);header.addView(toolbar,ui.size(-1,48));
+        ImageView brandLogo=new ImageView(this);brandLogo.setImageResource(R.drawable.mobile_brand);brandLogo.setScaleType(ImageView.ScaleType.CENTER_CROP);brandLogo.setBackground(ui.background(Color.WHITE,8));brandLogo.setClipToOutline(true);brandLogo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams logoParams=ui.size(28,28);logoParams.setMarginEnd(dp(10));toolbar.addView(brandLogo,logoParams);
+        TextView brandTitle=text("清禾汇创远控",17,true);brandTitle.setSingleLine(true);toolbar.addView(brandTitle,new LinearLayout.LayoutParams(0,-2,1));
+        FrameLayout announcementButton=(FrameLayout)ui.iconButton("envelope",L10n.tr("通知公告"),this::announcements);announcementButton.setClipChildren(false);
         announcementBadge=text("",10,true);announcementBadge.setTextColor(Color.WHITE);announcementBadge.setGravity(Gravity.CENTER);announcementBadge.setMinWidth(dp(16));announcementBadge.setPadding(dp(4),0,dp(4),0);announcementBadge.setBackground(ui.background(DANGER_FILL,12));announcementBadge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         FrameLayout.LayoutParams badgePosition=new FrameLayout.LayoutParams(-2,dp(16),Gravity.TOP|Gravity.END);badgePosition.topMargin=-dp(3);badgePosition.setMarginEnd(-dp(5));announcementButton.addView(announcementBadge,badgePosition);renderAnnouncements();
-        toolbar.addView(announcementButton,ui.size(40,40));View spacer=new View(this);toolbar.addView(spacer,ui.size(12,1));
+        toolbar.addView(announcementButton,ui.size(40,40));View spacer=new View(this);toolbar.addView(spacer,ui.size(10,1));
         FrameLayout settingsButton=(FrameLayout)ui.iconButton("settings",L10n.tr("设置"),this::settings);settingsButton.setClipChildren(false);settingsUpdateButton=settingsButton;
         TextView updateBadge=text("!",10,true);updateBadge.setTextColor(Color.WHITE);updateBadge.setGravity(Gravity.CENTER);updateBadge.setIncludeFontPadding(false);updateBadge.setBackground(ui.background(DANGER_FILL,8));updateBadge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);settingsUpdateDot=updateBadge;
         FrameLayout.LayoutParams updatePosition=new FrameLayout.LayoutParams(dp(16),dp(16),Gravity.TOP|Gravity.END);updatePosition.topMargin=-dp(3);updatePosition.setMarginEnd(-dp(5));settingsButton.addView(settingsUpdateDot,updatePosition);
         toolbar.addView(settingsButton,ui.size(40,40));renderAppUpdates();
+        signalBadge=text("",12,true);signalBadge.setGravity(Gravity.CENTER);signalBadge.setPadding(dp(12),0,dp(12),0);signalBadge.setSingleLine(true);
+        signalBadge.setOnClickListener(v->{
+            if(!preferences.getBoolean("networkConsent",false))consent(this::renderSignaling);
+            else if(signalState==1)toast(L10n.tr("已连接 ")+serverKey());
+            else {stopSignaling();ensureSignaling();}
+        });renderSignaling();
+        LinearLayout.LayoutParams badgeRowParams=ui.size(-2,30);badgeRowParams.topMargin=dp(6);header.addView(signalBadge,badgeRowParams);
         HomeLayout layout=new HomeLayout(ui);root.addView(layout,new LinearLayout.LayoutParams(-1,0,1));LinearLayout content=layout.panels;
         LinearLayout connection=column();connection.setPadding(dp(18),dp(18),dp(18),dp(18));content.addView(ui.shadowCard(connection,20));
         LinearLayout connectionHeader = row();
-        connectionHeader.addView(text(L10n.tr("远程桌面"), 20, true), new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout connectionTitles = column();
+        connectionTitles.addView(text(L10n.tr("远程桌面"), 20, true));
+        ui.gap(connectionTitles, 2);
+        TextView serverHint = text("清禾专网 · remote.4qi.cn", 12, false);
+        serverHint.setTextColor(ui.secondary);
+        connectionTitles.addView(serverHint);
+        connectionHeader.addView(connectionTitles, new LinearLayout.LayoutParams(0, -2, 1));
         Switch viewOnly = new Switch(this);
         viewOnly.setText(L10n.tr("仅观看"));
         viewOnly.setTextSize(14);
@@ -511,7 +522,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         viewOnly.setSwitchPadding(dp(6));
         viewOnly.setTrackTintList(new ColorStateList(
             new int[][] { {android.R.attr.state_checked}, {} },
-            new int[] { ui.dark ? ui.primaryFill : 0xFF69696E, ui.dark ? ui.line : 0xFFD2D2D7 }));
+            new int[] { ui.primaryFill, ui.dark ? ui.line : 0xFFCBD5E1 }));
         viewOnly.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
         viewOnly.setChecked(connectViewOnly);
         viewOnly.setOnCheckedChangeListener((button, checked) -> connectViewOnly = checked);
@@ -523,7 +534,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                 | InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         remote.setImeOptions(remote.getImeOptions() | android.view.inputmethod.EditorInfo.IME_FLAG_FORCE_ASCII);
         remote.setTextSize(20);remote.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-        if(!ui.dark)remote.setOnFocusChangeListener((view,focused)->{GradientDrawable shape=ui.background(ui.background,12);shape.setStroke(dp(focused?2:1),focused?ui.blue:ui.line);remote.setBackground(shape);});
+        if(!ui.dark)remote.setOnFocusChangeListener((view,focused)->{GradientDrawable shape=ui.background(focused?Color.WHITE:ui.input,12);shape.setStroke(dp(focused?2:1),focused?ui.blue:0xFFE6EDF6);remote.setBackground(shape);});
         remote.setText(formatId(preferences.getString("lastRemote","")));
         entry.addView(remote,new LinearLayout.LayoutParams(0,-1,1));
         TextView connect=ui.primary(L10n.tr("连接"),()->promptConnection(id()));connect.setContentDescription(L10n.tr("连接"));LinearLayout.LayoutParams buttonParams=ui.size(96,54);buttonParams.leftMargin=dp(10);entry.addView(connect,buttonParams);
@@ -1487,7 +1498,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     private void secureAttention(){
         if(!ready||session==null||!hostPlatform.equals("windows"))return;
-        if(!remoteServiceAvailable){controlFeedback(L10n.tr("请在远端启用 CrossDesk 系统服务后重试"));return;}
+        if(!remoteServiceAvailable){controlFeedback(L10n.tr("请在远端启用清禾汇创远控系统服务后重试"));return;}
         session.secureAttention();
     }
     private void chooseFile(){
@@ -1674,7 +1685,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         String label;int tint=ui.warning,background=ui.warningSurface;
         if(!consent)label=L10n.tr("等待隐私授权");
         else if(!signalError.isEmpty()){label=signalError.contains("TLS")?L10n.tr("证书校验失败 · 点击重试"):L10n.tr("连接失败 · 点击重试");tint=ui.red;background=ui.errorSurface;}
-        else if(connected){label=L10n.tr("已连接服务器");tint=ui.green;background=ui.successSurface;}
+        else if(connected){label=L10n.tr("已连接清禾专网");tint=ui.green;background=ui.successSurface;}
         else if(signalState==7)label=L10n.tr("服务器升级中");
         else label=signalState==0?L10n.tr("正在连接服务器…"):signalState==4?L10n.tr("正在重连服务器…"):L10n.tr("未连接服务器 · 点击重试");
         if(signalBadge!=null){
@@ -1713,8 +1724,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         String directory = new java.io.File(getNoBackupFilesDir(), "diagnostics").getAbsolutePath();
         String report = NativeSession.diagnosticReport(directory, host, port, failure);
         if (report.isEmpty()) { toast(L10n.tr("复制失败，请重试")); return; }
-        getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("CrossDesk",
-                "CrossDesk " + applicationVersion() + " (Android)\n" + report));
+        getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("清禾汇创远控",
+                "清禾汇创远控 " + applicationVersion() + " (Android)\n" + report));
         toast(L10n.tr("已复制到剪贴板"));
     }
 

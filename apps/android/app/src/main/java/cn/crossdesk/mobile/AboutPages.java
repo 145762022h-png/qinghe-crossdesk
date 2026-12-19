@@ -62,7 +62,7 @@ final class AboutPages {
         openParent.run();
     }
     void show(){
-        LinearLayout content=activity.formPage("about",L10n.tr("关于 CrossDesk"),settings);
+        LinearLayout content=activity.formPage("about",L10n.tr("关于 清禾汇创远控"),settings);
         LinearLayout version=activity.section(content,"");value(version,L10n.tr("版本"),applicationVersion());
         updateRow=ui.row();updateRow.setPadding(ui.dp(16),0,ui.dp(16),0);updateRow.addView(activity.updateDot(),ui.size(8,8));
         updateLink=ui.action("",ui.blue,()->open("https://remote.4qi.cn/"));updateLink.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);updateLink.setPadding(ui.dp(8),ui.dp(12),0,ui.dp(12));updateRow.addView(updateLink,new LinearLayout.LayoutParams(0,-2,1));version.addView(updateRow);
@@ -74,9 +74,13 @@ final class AboutPages {
         version.addView(downloadButton);
         cancelDownload = ui.action(L10n.tr("取消"), ui.blue, installer::cancelDownload);
         version.addView(cancelDownload);
-        checkButton=ui.action(L10n.tr("检查更新"),ui.blue,activity::checkAppUpdates);version.addView(checkButton);renderUpdates();ui.gap(content,28);
+        checkButton=ui.action(L10n.tr("检查更新"),ui.blue,activity::checkAppUpdates);checkButton.setVisibility(View.GONE);version.addView(checkButton);renderUpdates();
+        ui.divider(version);
+        actionLink(version,L10n.tr("访问下载中心"),()->open("https://remote.4qi.cn/"));
+        ui.divider(version);
         actionLink(version,L10n.tr("复制诊断 ID"),()->activity.copyDiagnostics(false));
         actionLink(version,L10n.tr("复制最近故障信息"),()->activity.copyDiagnostics(true));
+        ui.gap(content,24);
         if(catalog==null){unavailable(content);return;}
         LinearLayout links=activity.section(content,"");
         activity.link(links,L10n.tr("软件许可"),"",()->component(catalog.find("crossdesk"),this::show));ui.divider(links);
