@@ -778,6 +778,20 @@ final class NativeSession implements AutoCloseable {
     }
     void lockPrivacy() { sendPrivacy(true); }
     void togglePrivacy() { sendPrivacy(false); }
+    void requestPrivacy(boolean enable) {
+        if (viewOnly || closed || !connected) return;
+        if (enable && privacyScreen.active()) return;
+        if (!enable && !privacyScreen.active()) return;
+        long request = privacyScreen.begin(android.os.SystemClock.elapsedRealtime(), false);
+        if (request < 0) return;
+        listener.privacyChanged();
+        execute(() -> {
+            if (connected && !nPrivacy(handle, enable ? 1 : 2, true)) ui(() -> {
+                privacyScreen.failed(request);
+                listener.privacyChanged();
+            });
+        });
+    }
     private void sendPrivacy(boolean lock) {
         if (viewOnly || closed || !connected) return;
         boolean enable=!privacyScreen.active();

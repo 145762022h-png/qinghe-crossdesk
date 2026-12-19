@@ -1,0 +1,302 @@
+package cn.crossdesk.mobile;
+
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.util.List;
+
+/** Docked bottom shortcut strip + 5-key office dock (or 3-key view-only dock) with swipe-down collapse. */
+@android.annotation.SuppressLint("ViewConstructor")
+final class SessionQuickBar extends LinearLayout {
+    interface Callbacks {
+        void onCollapse();
+        void onShortcut(RemoteShortcuts.Item item);
+        void onManageShortcuts();
+        void onMouseTap();
+        void onMouseLongPress();
+        void onKeyboardTap();
+        void onFilesTap();
+        void onVideoTap();
+        void onDisplayTap();
+        void onMoreTap();
+    }
+
+    private final MobileUi ui;
+    private final RemoteShortcuts shortcuts;
+    private final Callbacks callbacks;
+    private final LinearLayout shortcutRow, shortcutStrip, bottomRow;
+    private final HorizontalScrollView shortcutScroll;
+    private String lastShortcutSignature = "";
+    private Boolean lastViewOnly;
+
+    private FrameLayout mouseTab, keyboardTab, filesTab, videoTab, moreTab, displayTab;
+    private MobileUi.Icon mouseIcon, keyboardIcon, filesIcon, videoIcon, moreIcon, displayIcon;
+    private TextView mouseLabel, keyboardLabel, filesLabel, videoLabel, moreLabel, displayLabel;
+    private TextView fileBadge;
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    SessionQuickBar(Context context, MobileUi ui, RemoteShortcuts shortcuts,
+                    Callbacks callbacks, OnGenericMotionListener consumeMouse) {
+        super(context);
+        this.ui = ui;
+        this.shortcuts = shortcuts;
+        this.callbacks = callbacks;
+        setOrientation(VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(ui.surface);
+        float r = ui.dp(18);
+        bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        bg.setStroke(Math.max(1, ui.dp(0.75f)), ui.line);
+        setBackground(bg);
+        setElevation(ui.dp(8));
+        setClickable(true);
+        setOnGenericMotionListener(consumeMouse);
+
+        FrameLayout handle = new FrameLayout(context);
+        handle.setContentDescription(L10n.tr("收起控制栏"));
+        handle.setClickable(true);
+        handle.setFocusable(true);
+        View pill = new View(context);
+        pill.setBackground(ui.background(ui.mutedIcon, 3));
+        pill.setAlpha(0.45f);
+        handle.addView(pill, new FrameLayout.LayoutParams(ui.dp(38), ui.dp(4), Gravity.CENTER));
+        handle.setOnClickListener(v -> callbacks.onCollapse());
+        final int collapseThreshold = ui.dp(24);
+        handle.setOnTouchListener(new OnTouchListener() {
+            float startY;
+            boolean collapsed;
+
+            @Override public boolean onTouch(View v, MotionEvent event) {
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        startY = event.getRawY();
+                        collapsed = false;
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        if (!collapsed && event.getRawY() - startY > collapseThreshold) {
+                            collapsed = true;
+                            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                            callbacks.onCollapse();
+                        }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        if (!collapsed) v.performClick();
+                        return true;
+                }
+                return false;
+            }
+        });
+        addView(handle, new LayoutParams(-1, ui.dp(18)));
+
+        shortcutRow = ui.row();
+        shortcutRow.setPadding(ui.dp(8), 0, ui.dp(6), ui.dp(2));
+        shortcutScroll = new HorizontalScrollView(context);
+        shortcutScroll.setHorizontalScrollBarEnabled(false);
+        shortcutStrip = ui.row();
+        shortcutStrip.setGravity(Gravity.CENTER_VERTICAL);
+        shortcutScroll.addView(shortcutStrip, new FrameLayout.LayoutParams(-2, -1));
+        shortcutRow.addView(shortcutScroll, new LayoutParams(0, ui.dp(36), 1));
+
+        TextView moreBtn = ui.action("⋯", ui.ink, callbacks::onManageShortcuts);
+        moreBtn.setTextSize(15);
+        moreBtn.setMinHeight(ui.dp(34));
+        moreBtn.setBackground(ui.background(ui.control, 9));
+        moreBtn.setContentDescription(L10n.tr("管理快捷键"));
+        LinearLayout.LayoutParams moreParams = ui.size(40, 34);
+        moreParams.setMarginStart(ui.dp(6));
+        shortcutRow.addView(moreBtn, moreParams);
+        addView(shortcutRow, new LayoutParams(-1, ui.dp(40)));
+
+        bottomRow = ui.row();
+        bottomRow.setPadding(ui.dp(4), 0, ui.dp(4), ui.dp(2));
+        addView(bottomRow, new LayoutParams(-1, ui.dp(54)));
+    }
+
+    void render(String hostPlatform, boolean viewOnly, boolean mouseVisible,
+                String activeMenuPage, int transferCount) {
+        shortcutRow.setVisibility(viewOnly ? GONE : VISIBLE);
+        if (!viewOnly) renderShortcuts(hostPlatform);
+
+        if (lastViewOnly == null || lastViewOnly != viewOnly) {
+            lastViewOnly = viewOnly;
+            buildBottomRow(viewOnly);
+        }
+
+        if (viewOnly) {
+            highlight(displayTab, displayIcon, displayLabel, false);
+            highlight(videoTab, videoIcon, videoLabel, "video".equals(activeMenuPage));
+            highlight(moreTab, moreIcon, moreLabel,
+                    "controls".equals(activeMenuPage) || "privacy".equals(activeMenuPage)
+                            || "network".equals(activeMenuPage));
+        } else {
+            highlight(mouseTab, mouseIcon, mouseLabel, mouseVisible || "input".equals(activeMenuPage));
+            highlight(keyboardTab, keyboardIcon, keyboardLabel, false);
+            highlight(filesTab, filesIcon, filesLabel,
+                    "files".equals(activeMenuPage) || "browser".equals(activeMenuPage));
+            highlight(videoTab, videoIcon, videoLabel, "video".equals(activeMenuPage));
+            highlight(moreTab, moreIcon, moreLabel,
+                    "controls".equals(activeMenuPage) || "privacy".equals(activeMenuPage)
+                            || "network".equals(activeMenuPage));
+            if (fileBadge != null) {
+                if (transferCount > 0) {
+                    fileBadge.setText(transferCount > 99 ? "99+" : String.valueOf(transferCount));
+                    fileBadge.setVisibility(VISIBLE);
+                } else {
+                    fileBadge.setVisibility(GONE);
+                }
+            }
+        }
+    }
+
+    private void renderShortcuts(String hostPlatform) {
+        List<RemoteShortcuts.Item> pinned = shortcuts.pinned(hostPlatform);
+        StringBuilder sig = new StringBuilder(hostPlatform);
+        for (RemoteShortcuts.Item item : pinned) {
+            sig.append('|').append(item.id).append(':').append(item.shortTitle()).append(':').append(item.chord());
+        }
+        String signature = sig.toString();
+        if (TextUtils.equals(lastShortcutSignature, signature)) return;
+        lastShortcutSignature = signature;
+
+        shortcutStrip.removeAllViews();
+        for (int i = 0; i < pinned.size(); i++) {
+            RemoteShortcuts.Item item = pinned.get(i);
+            TextView key = ui.action(item.shortTitle(), ui.ink, () -> {});
+            key.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            key.setTextSize(12);
+            key.setMinHeight(ui.dp(34));
+            key.setMinWidth(ui.dp(56));
+            key.setSingleLine(true);
+            key.setPadding(ui.dp(10), 0, ui.dp(10), 0);
+            GradientDrawable keyBg = ui.background(ui.control, 9);
+            keyBg.setStroke(Math.max(1, ui.dp(0.5f)), ui.line);
+            key.setBackground(keyBg);
+            key.setContentDescription(item.title() + ", " + item.chord());
+            key.setOnClickListener(v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                callbacks.onShortcut(item);
+            });
+            key.setOnLongClickListener(v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                callbacks.onManageShortcuts();
+                return true;
+            });
+            LayoutParams lp = new LayoutParams(-2, ui.dp(34));
+            if (i > 0) lp.setMarginStart(ui.dp(6));
+            shortcutStrip.addView(key, lp);
+        }
+        if (pinned.isEmpty()) {
+            TextView add = ui.action(L10n.tr("添加快捷键"), ui.secondary, callbacks::onManageShortcuts);
+            add.setTextSize(12);
+            add.setMinHeight(ui.dp(34));
+            add.setPadding(ui.dp(12), 0, ui.dp(12), 0);
+            add.setBackground(ui.background(ui.control, 9));
+            shortcutStrip.addView(add, new LayoutParams(-2, ui.dp(34)));
+        }
+    }
+
+    void invalidateShortcuts() { lastShortcutSignature = ""; }
+
+    private void buildBottomRow(boolean viewOnly) {
+        bottomRow.removeAllViews();
+        mouseTab = keyboardTab = filesTab = videoTab = moreTab = displayTab = null;
+        mouseIcon = keyboardIcon = filesIcon = videoIcon = moreIcon = displayIcon = null;
+        mouseLabel = keyboardLabel = filesLabel = videoLabel = moreLabel = displayLabel = null;
+        fileBadge = null;
+
+        if (viewOnly) {
+            Tab d = addTab("display", L10n.tr("显示器"), callbacks::onDisplayTap, null, false);
+            displayTab = d.frame; displayIcon = d.icon; displayLabel = d.label;
+            Tab v = addTab("sliders", L10n.tr("画面"), callbacks::onVideoTap, null, false);
+            videoTab = v.frame; videoIcon = v.icon; videoLabel = v.label;
+            Tab m = addTab("settings", L10n.tr("更多"), callbacks::onMoreTap, null, false);
+            moreTab = m.frame; moreIcon = m.icon; moreLabel = m.label;
+        } else {
+            Tab ms = addTab("mouse", L10n.tr("鼠标"), callbacks::onMouseTap, callbacks::onMouseLongPress, false);
+            mouseTab = ms.frame; mouseIcon = ms.icon; mouseLabel = ms.label;
+            Tab kb = addTab("keyboard", L10n.tr("键盘"), callbacks::onKeyboardTap, null, false);
+            keyboardTab = kb.frame; keyboardIcon = kb.icon; keyboardLabel = kb.label;
+            Tab f = addTab("folder", L10n.tr("文件"), callbacks::onFilesTap, null, true);
+            filesTab = f.frame; filesIcon = f.icon; filesLabel = f.label; fileBadge = f.badge;
+            Tab v = addTab("sliders", L10n.tr("画面"), callbacks::onVideoTap, null, false);
+            videoTab = v.frame; videoIcon = v.icon; videoLabel = v.label;
+            Tab m = addTab("settings", L10n.tr("更多"), callbacks::onMoreTap, null, false);
+            moreTab = m.frame; moreIcon = m.icon; moreLabel = m.label;
+        }
+    }
+
+    private static final class Tab {
+        final FrameLayout frame;
+        final MobileUi.Icon icon;
+        final TextView label;
+        final TextView badge;
+        Tab(FrameLayout frame, MobileUi.Icon icon, TextView label, TextView badge) {
+            this.frame = frame; this.icon = icon; this.label = label; this.badge = badge;
+        }
+    }
+
+    private Tab addTab(String iconName, String title, Runnable tap, Runnable longPress, boolean withBadge) {
+        FrameLayout frame = new FrameLayout(getContext());
+        frame.setClickable(true);
+        frame.setFocusable(true);
+        frame.setContentDescription(title);
+        frame.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            tap.run();
+        });
+        if (longPress != null) {
+            frame.setOnLongClickListener(v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                longPress.run();
+                return true;
+            });
+        }
+        LinearLayout content = ui.column();
+        content.setGravity(Gravity.CENTER);
+        MobileUi.Icon icon = ui.icon(iconName, ui.secondary);
+        content.addView(icon, ui.size(19, 19));
+        ui.gap(content, 3);
+        TextView label = ui.text(title, 10, true);
+        label.setTextColor(ui.secondary);
+        label.setSingleLine(true);
+        content.addView(label);
+        frame.addView(content, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        TextView badge = null;
+        if (withBadge) {
+            badge = ui.text("", 9, true);
+            badge.setTextColor(Color.WHITE);
+            badge.setGravity(Gravity.CENTER);
+            badge.setMinWidth(ui.dp(15));
+            badge.setPadding(ui.dp(3), 0, ui.dp(3), 0);
+            badge.setBackground(ui.background(ui.primaryFill, 8));
+            badge.setVisibility(GONE);
+            badge.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-2, ui.dp(15), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            bp.topMargin = ui.dp(3);
+            bp.setMarginStart(ui.dp(14));
+            frame.addView(badge, bp);
+        }
+        LayoutParams lp = new LayoutParams(0, ui.dp(50), 1);
+        lp.setMargins(ui.dp(2), ui.dp(2), ui.dp(2), ui.dp(2));
+        bottomRow.addView(frame, lp);
+        return new Tab(frame, icon, label, badge);
+    }
+
+    private void highlight(FrameLayout frame, MobileUi.Icon icon, TextView label, boolean active) {
+        if (frame == null) return;
+        int color = active ? ui.blue : ui.secondary;
+        icon.setColor(color);
+        label.setTextColor(color);
+        frame.setSelected(active);
+        frame.setBackground(active ? ui.background(ui.accentSurface, 12) : null);
+    }
+}

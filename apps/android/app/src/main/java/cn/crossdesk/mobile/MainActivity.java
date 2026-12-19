@@ -65,6 +65,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private String announcementServer="";
     private static final String FIXED_PICTURE = "fixedPicture";
     private static final String AUTO_PICTURE_IN_PICTURE = "autoPictureInPicture";
+    private static final String AUTO_PRIVACY_ON_CONNECT = "autoPrivacyOnConnect";
     private static final String RIGHT_CTRL_AS_WIN = "rightCtrlAsWin", ALT_CAPS_AS_ALT_TAB = "altCapsAsAltTab";
     private SharedPreferences preferences;
     private ThemeMode.Choice themeMode;
@@ -131,7 +132,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private String host, connectedRemote="", hostPlatform="", remoteClipboard="", pendingPassword="", page="home";
     private int port,selectedDisplay;
     private JSONArray displays=new JSONArray();
-    private boolean muted,ready,rememberPassword;
+    private boolean muted,ready,rememberPassword,autoPrivacyAttempted;
     private boolean remoteServiceAvailable;
     private NativeSession documentSession;
     private java.io.File documentToSave;
@@ -684,8 +685,25 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         }
         LinearLayout details=row();TextView detail=text(id.contains(":") ? id : "ID "+id,10,false);detail.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));detail.setTextColor(ui.secondary);detail.setSingleLine();detail.setEllipsize(TextUtils.TruncateAt.END);details.addView(detail,new LinearLayout.LayoutParams(0,-2,1));
         if(item.optBoolean("remember")){View key=ui.icon("key",ui.secondary);key.setContentDescription(L10n.tr("已保存密码"));LinearLayout.LayoutParams keySize=ui.size(10,10);keySize.leftMargin=dp(4);details.addView(key,keySize);}
-        boolean online=recentPresence.isOnline(id,android.os.SystemClock.elapsedRealtime());String availability=id.contains(":")?"IP":online?L10n.tr("在线"):L10n.tr("离线");TextView presence=text(availability,10,true);presence.setSingleLine();presence.setTextColor(online?ui.green:ui.secondary);LinearLayout.LayoutParams presenceSize=ui.size(-2,-2);presenceSize.leftMargin=dp(5);details.addView(presence,presenceSize);caption.addView(details);card.addView(caption);
-        card.setContentDescription(L10n.tr("连接 ")+title+"，ID "+id+(item.optBoolean("remember")?L10n.tr("，已保存密码"):"")+"，"+availability);card.setClickable(true);card.setFocusable(true);card.setOnClickListener(v->promptConnection(id));
+        boolean online=recentPresence.isOnline(id,android.os.SystemClock.elapsedRealtime());String availability=id.contains(":")?"IP":online?L10n.tr("在线"):L10n.tr("离线");TextView presence=text(availability,10,true);presence.setSingleLine();presence.setTextColor(online?ui.green:ui.secondary);LinearLayout.LayoutParams presenceSize=ui.size(-2,-2);presenceSize.leftMargin=dp(5);details.addView(presence,presenceSize);caption.addView(details);
+        ui.gap(caption,8);
+        LinearLayout quickActions=row();
+        TextView controlBtn=ui.action(L10n.tr("远程控制"),Color.WHITE,()->promptConnection(id,false));
+        controlBtn.setTextSize(12);controlBtn.setMinHeight(dp(34));controlBtn.setMaxLines(1);controlBtn.setPadding(dp(4),0,dp(4),0);
+        controlBtn.setAutoSizeTextTypeUniformWithConfiguration(9,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        controlBtn.setBackground(ui.background(ui.primaryFill,9));
+        controlBtn.setContentDescription(L10n.tr("远程控制 ")+title);
+        quickActions.addView(controlBtn,new LinearLayout.LayoutParams(0,dp(34),1.35f));
+        TextView viewBtn=ui.action(L10n.tr("仅观看"),ui.ink,()->promptConnection(id,true));
+        viewBtn.setTextSize(12);viewBtn.setMinHeight(dp(34));viewBtn.setMaxLines(1);viewBtn.setPadding(dp(4),0,dp(4),0);
+        viewBtn.setAutoSizeTextTypeUniformWithConfiguration(9,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        GradientDrawable viewBg=ui.background(ui.control,9);viewBg.setStroke(Math.max(1,dp(0.75f)),ui.line);viewBtn.setBackground(viewBg);
+        viewBtn.setContentDescription(L10n.tr("仅观看 ")+title);
+        LinearLayout.LayoutParams viewParams=new LinearLayout.LayoutParams(0,dp(34),1f);viewParams.setMarginStart(dp(6));
+        quickActions.addView(viewBtn,viewParams);
+        caption.addView(quickActions);
+        card.addView(caption);
+        card.setContentDescription(L10n.tr("连接 ")+title+"，ID "+id+(item.optBoolean("remember")?L10n.tr("，已保存密码"):"")+"，"+availability);card.setClickable(true);card.setFocusable(true);card.setOnClickListener(v->promptConnection(id,false));
         card.setOnLongClickListener(v->{actions.run();return true;});return card;
     }
     private void showRecentActions(String server, JSONObject item) {
@@ -873,7 +891,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         sessionDefaults = defaultsForDevice(id);
         resetVideoSettings();
         previewCapture=previews.begin(serverKey(),id);previewCopying=false;previewAttempts=0;
-        connectedRemote=id;pendingPassword=rememberPassword?secret:"";ready=false;muted=false;selectedDisplay=0;hostPlatform="";keyboardProfile="";mappedKeys.clear();mappedShortcuts.clear();remoteClipboard="";displays=new JSONArray();preferences.edit().putString("lastRemote",id).apply();
+        connectedRemote=id;pendingPassword=rememberPassword?secret:"";ready=false;muted=false;autoPrivacyAttempted=false;selectedDisplay=0;hostPlatform="";keyboardProfile="";mappedKeys.clear();mappedShortcuts.clear();remoteClipboard="";displays=new JSONArray();preferences.edit().putString("lastRemote",id).apply();
         if (!id.contains(":")) {
             ensureSignaling();
             if(signaling==null){pendingPassword="";toast(L10n.tr("请先完成联网授权"));return;}
@@ -924,6 +942,10 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             public boolean preImeKey(KeyEvent event){ return forwardRemoteKey(event, true); }
             public void toggleMicrophone(){MainActivity.this.toggleMicrophone();}
             public void togglePrivacy(){if(ready&&session!=null)session.togglePrivacy();}
+            public void setPrivacy(boolean enable){if(ready&&session!=null)session.requestPrivacy(enable);}
+            public void lockPrivacy(){if(ready&&session!=null)session.lockPrivacy();}
+            public void sendPhoto(){choosePhoto();}
+            public String deviceLabel(){return connectedDeviceLabel();}
             public void key(int code){sendKeyChord(code);}
             public boolean textEdit(int count,String value){return sendTextEdit(count,value);}
             public void chord(int code,int[] modifiers){sendKeyChord(code,modifiers);}public void shortcut(int code){MainActivity.this.shortcut(code);}public void text(String value){sendText(value);}
@@ -943,6 +965,10 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                         field == 0 ? value : old.quality, field == 1 ? value : old.frameRate);
                 int saveFields = field == 0 ? RemoteVideoSettings.SAVE_QUALITY : RemoteVideoSettings.SAVE_FRAME_RATE;
                 updateVideoSettings(requested, saveFields);
+            }
+            public void videoPreset(int quality, int frameRate) {
+                updateVideoSettings(new RemoteVideoSettings.Values(quality, frameRate),
+                        RemoteVideoSettings.SAVE_QUALITY | RemoteVideoSettings.SAVE_FRAME_RATE);
             }
             public void retryVideoSettings() {
                 if (videoSettings.failed) updateVideoSettings(videoSettings.lastRequested, videoSettings.lastSaveFields);
@@ -1028,7 +1054,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(progressDialog!=null){progressDialog.dismiss();progressDialog=null;}
         if(session!=null){session.close();session=null;}
         if(!foreground)stopSignaling();
-        pendingPassword="";remoteClipboard="";hostPlatform="";displays=new JSONArray();ready=false;video=null;controls=null;getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        pendingPassword="";remoteClipboard="";hostPlatform="";displays=new JSONArray();ready=false;autoPrivacyAttempted=false;video=null;controls=null;getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if(closeWindow){finish();return;}
         if(themeChanged()&&!isFinishing()){
             pendingConnectionMessage=reason;
@@ -1085,7 +1111,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                 RemoteOrientation.copyDefaults(preferences, edit);
                 for (String key : new String[]{"relativeMouse", VirtualMousePreference.KEY, VirtualMousePreference.FIXED_POINTER_KEY,
                         VirtualMousePreference.GAME_KEY, VirtualMousePreference.FOLLOW_POINTER_KEY, VirtualMousePreference.INVERT_WHEEL_KEY,
-                        SessionControls.SWAP_MAC_CTRL_CMD_KEY, "gameMode", "nativeTouch", FIXED_PICTURE}) {
+                        SessionControls.SWAP_MAC_CTRL_CMD_KEY, "gameMode", "nativeTouch", FIXED_PICTURE, AUTO_PRIVACY_ON_CONNECT}) {
                     if (preferences.contains(key)) edit.putBoolean(key, preferences.getBoolean(key, false));
                 }
                 for (String key : new String[]{RemoteVideoSettings.DEFAULT_QUALITY,
@@ -1165,6 +1191,10 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                 rates.indexOf(videoDefaults.selection.frameRate), true,
                 index -> defaults.edit().putInt(RemoteVideoSettings.DEFAULT_FRAME_RATE, rates.get(index)).apply()));
         ui.gap(content, 28);
+        LinearLayout privacyPref = section(content, L10n.tr("隐私屏"), MobileUi.SETTINGS_CARD_RADIUS,
+                L10n.tr("普通控制连接后自动请求被控电脑开启隐私屏；仅观看时不自动开启。关闭此项不会主动关闭电脑已开启的隐私屏。"));
+        addModeSwitch(privacyPref, L10n.tr("连接时自动请求开启隐私屏"), defaults, AUTO_PRIVACY_ON_CONNECT, true);
+        ui.gap(content, 12);
         LinearLayout direction = section(content, L10n.tr("屏幕方向"), MobileUi.SETTINGS_CARD_RADIUS);
         Switch autoRotate = new Switch(this);
         autoRotate.setText(L10n.tr("自动旋转屏幕"));
@@ -1500,6 +1530,19 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(!ready||session==null||!hostPlatform.equals("windows"))return;
         if(!remoteServiceAvailable){controlFeedback(L10n.tr("请在远端启用清禾汇创远控系统服务后重试"));return;}
         session.secureAttention();
+    }
+    private String connectedDeviceLabel(){
+        JSONArray records=history.list(serverKey());
+        for(int i=0;i<records.length();i++){
+            JSONObject item=records.optJSONObject(i);
+            if(item!=null&&connectedRemote.equals(item.optString("id")))return RecentConnections.displayName(item);
+        }
+        return connectedRemote;
+    }
+    private void choosePhoto(){
+        if(!ready||session==null)return;
+        openDocument(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true),null);
     }
     private void chooseFile(){
         if(!ready||session==null)return;
@@ -1921,6 +1964,19 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     @Override public void privacyChanged() {
         if (controls != null && session != null) controls.privacyScreen(session.privacyScreen);
+        if (!autoPrivacyAttempted && ready && session != null && !session.isViewOnly()
+                && sessionDefaults != null && sessionDefaults.getBoolean(AUTO_PRIVACY_ON_CONNECT, true)) {
+            RemotePrivacyScreen ps = session.privacyScreen;
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (ps.fresh(now) && ps.desktopAvailable()) {
+                if (ps.active() || ps.unlockNotice) {
+                    autoPrivacyAttempted = true;
+                } else if (ps.supported && ps.state == 1 && ps.canToggle(now)) {
+                    autoPrivacyAttempted = true;
+                    session.requestPrivacy(true);
+                }
+            }
+        }
         if (!ready || session == null || !session.privacyScreen.unlockNotice) {
             dismissPrivacyUnlockDialog(); return;
         }
@@ -1929,12 +1985,17 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             releaseKeys();
             if (controls != null) { controls.closeKeyboard(); controls.cancelMouseInput(); }
             if (video != null) video.releaseMouse();
-            privacyUnlockDialog = new AlertDialog.Builder(this).setTitle(L10n.tr("隐私屏已被解锁"))
-                .setMessage(L10n.tr("被控端已通过组合键解除隐私屏。点击“锁定”将重新开启隐私屏，并禁止本机使用组合键解锁。"))
-                .setNegativeButton(L10n.tr("确认"), (dialog, which) -> {
+            privacyUnlockDialog = new AlertDialog.Builder(this).setTitle(L10n.tr("隐私屏已被解除"))
+                .setMessage(L10n.tr("被控电脑已在本地解除保护，现场人员现在可能看到你的操作。点击「重新开启并锁定」将恢复隐私屏，并禁止本机使用组合键解除。"))
+                .setNegativeButton(L10n.tr("断开连接"), (dialog, which) -> {
+                    dismissPrivacyUnlockDialog();
+                    end("");
+                })
+                .setNeutralButton(L10n.tr("继续未保护会话"), (dialog, which) -> {
                     if (session != null) session.privacyScreen.unlockNotice = false;
                     dismissPrivacyUnlockDialog();
-                }).setPositiveButton(L10n.tr("锁定"), null).create();
+                })
+                .setPositiveButton(L10n.tr("重新开启并锁定"), null).create();
             privacyUnlockDialog.setCancelable(false);
             privacyUnlockDialog.show();
             privacyUnlockDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
@@ -1942,7 +2003,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             });
         }
         String feedback = session.privacyScreen.feedback(android.os.SystemClock.elapsedRealtime());
-        privacyUnlockDialog.setMessage(L10n.tr("被控端已通过组合键解除隐私屏。点击“锁定”将重新开启隐私屏，并禁止本机使用组合键解锁。")
+        privacyUnlockDialog.setMessage(L10n.tr("被控电脑已在本地解除保护，现场人员现在可能看到你的操作。点击「重新开启并锁定」将恢复隐私屏，并禁止本机使用组合键解除。")
             + (feedback.isEmpty() ? "" : "\n\n" + feedback));
         privacyUnlockDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(
             !session.isViewOnly() && session.privacyScreen.canLock(android.os.SystemClock.elapsedRealtime()));

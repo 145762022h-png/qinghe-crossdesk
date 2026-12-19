@@ -24,6 +24,7 @@ final class RemoteKeyboard extends LinearLayout {
     private final Runnable changed;
     private final LinearLayout toolbar,keys;
     private final TextView switchButton,lettersButton,functionsButton;
+    private final FrameLayout photoButton,fileButton;
     private final LinearLayout quickKeys;
     private final HorizontalScrollView quickScroll;
     private final TextView panelTitle;
@@ -58,6 +59,10 @@ final class RemoteKeyboard extends LinearLayout {
         header.addView(toolbar,new FrameLayout.LayoutParams(-1,-1));
         switchButton=button(L10n.tr("电脑键盘"),()->{shortcuts=false;switchKeyboard();});switchButton.setPadding(ui.dp(8),0,ui.dp(8),0);
         toolbar.addView(switchButton,new LayoutParams(-2,-1));
+        photoButton=toolIcon("photo",L10n.tr("传照片"),actions::sendPhoto);
+        fileButton=toolIcon("folder",L10n.tr("传文件"),actions::sendFile);
+        toolbar.addView(photoButton,new LayoutParams(ui.dp(36),ui.dp(44)));
+        toolbar.addView(fileButton,new LayoutParams(ui.dp(36),ui.dp(44)));
         LinearLayout pages=ui.row();pages.setGravity(Gravity.CENTER);toolbar.addView(pages,new LayoutParams(0,-1,1));
         quickScroll=new HorizontalScrollView(context);quickScroll.setHorizontalScrollBarEnabled(false);
         quickKeys=ui.row();quickScroll.addView(quickKeys);pages.addView(quickScroll,new LayoutParams(-1,-1));
@@ -73,6 +78,30 @@ final class RemoteKeyboard extends LinearLayout {
     }
     private boolean dark(){return ui.dark;}
     private int foreground(){return dark()?Color.WHITE:0xFF202124;}
+    private FrameLayout toolIcon(String iconName,String label,Runnable action){
+        FrameLayout box=new FrameLayout(getContext());
+        box.setContentDescription(label);box.setClickable(true);box.setFocusable(true);
+        box.addView(ui.icon(iconName,foreground()),new FrameLayout.LayoutParams(ui.dp(18),ui.dp(18),Gravity.CENTER));
+        box.setOnClickListener(v->{feedback(v);action.run();});
+        return box;
+    }
+    RemoteShortcuts shortcutStore(){return shortcutPanel.store;}
+    boolean prepareShortcutExternal(){
+        if(!opened)return true;
+        if(switching||!prepareShortcut())return false;
+        modifiers.clear();
+        return true;
+    }
+    void openShortcutManager(){shortcutPanel.openManage();}
+    void refreshShortcuts(){renderQuickKeys();}
+    private void renderQuickKeys(){
+        quickKeys.removeAllViews();
+        for(RemoteShortcuts.Item item:shortcutPanel.store.pinned(hostPlatform)){
+            TextView key=button(item.shortTitle(),()->sendShortcut(item));
+            key.setContentDescription(item.title()+", "+item.chord());
+            quickKeys.addView(key,new LayoutParams(-2,ui.dp(44)));
+        }
+    }
     private TextView button(String label,Runnable action){
         TextView view=ui.action(label,foreground(),action);view.setTypeface(android.graphics.Typeface.DEFAULT);
         view.setTextSize(13);view.setMinHeight(0);view.setPadding(ui.dp(8),0,ui.dp(8),0);
@@ -220,9 +249,11 @@ final class RemoteKeyboard extends LinearLayout {
     private void render(){
         setBackgroundColor(dark()?0xFF202124:0xFFE8EAED);
         switchButton.setText(computer?L10n.tr("系统键盘"):L10n.tr("电脑键盘"));switchButton.setTextColor(foreground());
+        photoButton.setVisibility(computer?GONE:VISIBLE);
+        fileButton.setVisibility(computer?GONE:VISIBLE);
         lettersButton.setVisibility(computer&&!shortcuts?VISIBLE:GONE);functionsButton.setVisibility(computer&&!shortcuts?VISIBLE:GONE);
         quickScroll.setVisibility(computer?GONE:VISIBLE);panelTitle.setVisibility(computer&&shortcuts?VISIBLE:GONE);panelTitle.setTextColor(foreground());
-        quickKeys.removeAllViews();for(RemoteShortcuts.Item item:shortcutPanel.store.pinned(hostPlatform)){TextView key=button(item.title(),()->sendShortcut(item));key.setContentDescription(item.title()+", "+item.chord());quickKeys.addView(key,new LayoutParams(-2,ui.dp(44)));}
+        renderQuickKeys();
         for(TextView view:new TextView[]{lettersButton,functionsButton}){
             boolean selected=(view==functionsButton)==functions;view.setSelected(selected);
             view.setTextColor(selected?(dark()?0xFFA8C7FA:0xFF185ABC):foreground());
