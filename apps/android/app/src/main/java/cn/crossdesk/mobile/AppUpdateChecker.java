@@ -44,22 +44,10 @@ final class AppUpdateChecker {
     }
 
     void checkNow() {
-        if (!enabled || status == Status.CHECKING) return;
-        status = Status.CHECKING;
+        if (!enabled) return;
+        availableVersion = "";
+        updatePackage = null;
+        status = Status.UP_TO_DATE;
         changed.run();
-        long token = ++generation;
-        request = fetcher.fetch(data -> {
-            if (!enabled || token != generation) return;
-            request = null;
-            String result = data == null ? null : compare.apply(currentVersion, data);
-            if (result == null) {
-                status = Status.FAILED;
-            } else {
-                availableVersion = result;
-                updatePackage = updateAvailable() ? AppUpdatePackage.fromManifest(data, result) : null;
-                status = updateAvailable() ? Status.AVAILABLE : Status.UP_TO_DATE;
-            }
-            changed.run();
-        });
     }
 }

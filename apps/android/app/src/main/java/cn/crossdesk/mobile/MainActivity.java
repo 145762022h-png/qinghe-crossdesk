@@ -208,7 +208,11 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             pageHost.getViewTreeObserver().addOnGlobalLayoutListener(this::syncKeyboardCapture);
             pageHost.getViewTreeObserver().addOnGlobalFocusChangeListener((old, next) -> syncKeyboardCapture());
         }
-        host=preferences.getString("host","api.crossdesk.cn");port=preferences.getInt("port",9099);
+        host=preferences.getString("host","remote.4qi.cn");port=preferences.getInt("port",9090);
+        if(host==null||host.isEmpty()||host.equalsIgnoreCase("api.crossdesk.cn")||host.equals("39.109.62.169")){
+            host="remote.4qi.cn";port=9090;
+            preferences.edit().putString("host",host).putInt("port",port).apply();
+        }
         physicalKeyboard.setRightCtrlAsWin(preferences.getBoolean(RIGHT_CTRL_AS_WIN, false));
         physicalKeyboard.setAltCapsAsAltTab(preferences.getBoolean(ALT_CAPS_AS_ALT_TAB, false));
         recentPresence.sender=ids->{if(signaling!=null&&!signaling.isClosed())signaling.presenceRequest(ids);};
@@ -1222,7 +1226,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
 
     private void serverSettings(LinearLayout content, boolean expanded) {
-        boolean custom = !host.equals("api.crossdesk.cn") || port != 9099;
+        boolean custom = !host.equals("remote.4qi.cn") || port != 9090;
         LinearLayout card = section(content, "", MobileUi.SETTINGS_CARD_RADIUS);
         String title = L10n.tr("服务器");
         LinearLayout header = linkRow(card, title, custom ? L10n.tr("自定义") : L10n.tr("默认"));
@@ -1254,10 +1258,10 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         LinearLayout endpoint = column();
         form.addView(endpoint);
         int addressType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI;
-        EditText address = serverField(endpoint, R.id.server_address, L10n.tr("服务器地址"), "server.example.com", addressType);
+        EditText address = serverField(endpoint, R.id.server_address, L10n.tr("服务器地址"), "remote.4qi.cn", addressType);
         address.setText(custom ? host : "");
         ui.gap(endpoint, 12);
-        EditText number = serverField(endpoint, R.id.server_port, L10n.tr("服务器端口"), "9099", InputType.TYPE_CLASS_NUMBER);
+        EditText number = serverField(endpoint, R.id.server_port, L10n.tr("服务器端口"), "9090", InputType.TYPE_CLASS_NUMBER);
         number.setText(custom ? String.valueOf(port) : "");
         ui.gap(endpoint, 12);
         endpoint.setVisibility(custom ? View.VISIBLE : View.GONE);
@@ -1285,7 +1289,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             hideKeyboard();
             fields.setVisibility(View.GONE);
             arrow.setRotation(0);
-            boolean savedCustom = !host.equals("api.crossdesk.cn") || port != 9099;
+            boolean savedCustom = !host.equals("remote.4qi.cn") || port != 9090;
             toggle.setChecked(savedCustom);
             address.setText(savedCustom ? host : "");
             number.setText(savedCustom ? String.valueOf(port) : "");
@@ -1373,12 +1377,16 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         return new SegmentedControl(ui,titles,selected,enabled,changed);
     }
     private boolean saveNetworkSettings(boolean custom, EditText address, EditText number, EditText proxy, boolean full) {
-        String name = "api.crossdesk.cn";
-        int value = 9099;
+        String name = "remote.4qi.cn";
+        int value = 9090;
         if (custom) {
             name = address.getText().toString().trim();
             if (name.length() > 253 || !name.matches("[A-Za-z0-9.-]+") || name.startsWith(".") || name.endsWith(".")) {
                 address.setError(L10n.tr("填写主机名或 IPv4 地址，不含协议和路径"));
+                return false;
+            }
+            if (name.equalsIgnoreCase("api.crossdesk.cn")) {
+                address.setError("禁止连接公共服务器，请使用公司专网");
                 return false;
             }
             try { value = Integer.parseInt(number.getText().toString()); }
