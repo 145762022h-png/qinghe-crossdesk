@@ -5,7 +5,8 @@ import java.util.regex.Pattern;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-record AppUpdatePackage(String version, String url, long size, String sha256) {
+record AppUpdatePackage(String version, String url, long size, String sha256,
+                        String releaseName, String releaseNotes) {
     private static final String DOWNLOAD_BASE = "https://remote.4qi.cn/files/";
     private static final long MAX_BYTES = 256L * 1024 * 1024;
     private static final Pattern VERSION = Pattern.compile("[0-9]+(?:\\.[0-9]+){1,3}(?:-[0-9]+){0,2}");
@@ -13,8 +14,8 @@ record AppUpdatePackage(String version, String url, long size, String sha256) {
 
     static AppUpdatePackage fromManifest(byte[] data, String version) {
         try {
-            JSONObject entry = new JSONObject(new String(data, StandardCharsets.UTF_8))
-                    .getJSONObject("downloads").getJSONObject("android-arm64");
+            JSONObject root = new JSONObject(new String(data, StandardCharsets.UTF_8));
+            JSONObject entry = root.getJSONObject("downloads").getJSONObject("android-arm64");
             String artifactVersion = entry.optString("version");
             if (artifactVersion.length() > 63 || !VERSION.matcher(artifactVersion).matches()) return null;
             String filename = "qinghe-remote-android-arm64-v" + artifactVersion + ".apk";
@@ -25,7 +26,9 @@ record AppUpdatePackage(String version, String url, long size, String sha256) {
             long size = ((Number) value).longValue();
             String hash = entry.optString("sha256");
             if (size <= 0 || size > MAX_BYTES || !SHA256.matcher(hash).matches()) return null;
-            return new AppUpdatePackage(version, url, size, hash);
+            return new AppUpdatePackage(version, url, size, hash,
+                    root.opt("releaseName") instanceof String name ? name : "",
+                    root.opt("releaseNotes") instanceof String notes ? notes : "");
         } catch (JSONException error) {
             return null;
         }
