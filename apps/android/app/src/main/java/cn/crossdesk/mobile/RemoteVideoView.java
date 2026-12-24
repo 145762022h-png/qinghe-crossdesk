@@ -78,6 +78,7 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
     private boolean sessionGestureExclusion;
     private int frameWidth = 16, frameHeight = 9;
     private int frameDisplay = -1;
+    private boolean displaySwitching;
     private float x = .5f, y = .5f;
     // Match the host's echo suppression while older feedback is still in flight.
     private static final long CURSOR_ECHO_MS = 300;
@@ -223,6 +224,7 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
         session.touch(new float[]{0, 2, x, y});
     }
     boolean handleNativeTouch(MotionEvent event) {
+        if (displaySwitching) return true;
         if (!nativeTouch || pictureInPicture || session.isViewOnly() || !session.supportsNativeTouch()) return false;
         finishPendingClick();
         int action = event.getActionMasked();
@@ -295,7 +297,7 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
     }
     void refreshCursorVisibility() {
         if (gameMouseRequested && !canCaptureGameMouse()) releaseMouse();
-        boolean hide = pictureInPicture || (gameMode && virtualMouse == null && session.supportsRelativeMouse());
+        boolean hide = displaySwitching || pictureInPicture || (gameMode && virtualMouse == null && session.supportsRelativeMouse());
         cursor.setVisibility(hide ? GONE : VISIBLE);
         cursor.updateHardwareIcon();
         cursor.invalidate();
@@ -484,7 +486,20 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
         // Cursor feedback can arrive before the first decoded frame.
         if (displayChanged) syncHostCursor();
     }
-    void resetViewport() { frameDisplay = -1; releaseMouse(); viewport.reset(); applyViewport(); }
+    void resetViewport() {
+        releaseMouse();
+        frameDisplay = -1;
+        // A release on the old screen must not suppress the new screen's first cursor update.
+        localPointerUntil = 0;
+        viewport.reset();
+        applyViewport();
+        cursor.invalidate();
+    }
+
+    void setDisplaySwitching(boolean switching) {
+        displaySwitching = switching;
+        refreshCursorVisibility();
+    }
     void setKeyboardInset(int inset) {
         if (viewport.setKeyboardInset(inset, 18 * getResources().getDisplayMetrics().density)) {
             twoFingerTap.cancel();
@@ -938,11 +953,11 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
     }
 
     private boolean acceptsHardwareMouse() {
-        return hasWindowFocus() && !session.isViewOnly() && !pictureInPicture && !gameMode;
+        return !displaySwitching && hasWindowFocus() && !session.isViewOnly() && !pictureInPicture && !gameMode;
     }
 
     private boolean canCaptureGameMouse() {
-        return gameMode && !pictureInPicture && !session.isViewOnly() && session.supportsRelativeMouse()
+        return !displaySwitching && gameMode && !pictureInPicture && !session.isViewOnly() && session.supportsRelativeMouse()
                 && isShown() && hasWindowFocus();
     }
 
@@ -1285,6 +1300,8 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        // Native input already targets the new monitor while the old picture is still visible.
+        if (displaySwitching) return true;
         // The video and cursor share one input surface. Read stylus axes before
         // ViewGroup transforms the event for a child and can discard orientation.
         if (penPointer >= 0 || isPen(event, event.getActionIndex())) {
@@ -1361,6 +1378,7 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
     }
 
     private boolean touch(MotionEvent e) {
+        if (displaySwitching) return true;
         if (isMouse(e)) return hardwareMouse(e);
         if (synthesizedWheel.onTouchEvent(e)) return true;
         int action = e.getActionMasked();
@@ -1649,7 +1667,7 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
         @android.annotation.SuppressLint("ClickableViewAccessibility")
         @Override public boolean onTouchEvent(MotionEvent event) { return touch(event); }
         @Override public boolean performClick() {
-            if (session.isViewOnly() || pictureInPicture || gameMode) return false;
+            if (displaySwitching || session.isViewOnly() || pictureInPicture || gameMode) return false;
             super.performClick();
             aimMouseBar();
             click(1, 2);

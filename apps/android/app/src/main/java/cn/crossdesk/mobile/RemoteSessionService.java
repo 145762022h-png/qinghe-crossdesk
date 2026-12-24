@@ -8,6 +8,7 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.graphics.drawable.Icon;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -80,6 +81,7 @@ public final class RemoteSessionService extends Service {
                 .setData(android.net.Uri.parse("crossdesk-session:" + owned.token)).putExtra("session", owned.token);
         PendingIntent stop = PendingIntent.getService(this, 1, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_remote_session)
+                .setLargeIcon(Icon.createWithResource(this, R.drawable.mobile_orb_brand))
                 .setContentTitle(L10n.tr("CrossDesk 远程连接"))
                 .setContentText(owned.background ? L10n.tr("后台保持连接，点按返回远程桌面") : L10n.tr("已启用后台保活，切换应用可继续保持连接"))
                 .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)

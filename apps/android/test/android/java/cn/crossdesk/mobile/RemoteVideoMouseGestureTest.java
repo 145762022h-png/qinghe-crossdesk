@@ -317,6 +317,29 @@ public class RemoteVideoMouseGestureTest {
         });
     }
 
+    @Test public void displaySwitchReleasesContactsAndWaitsForTheNewFrame() throws Exception {
+        main(() -> {
+            Fixture f = new Fixture();
+            f.view.setNativeTouch(true);
+            f.send(ACTION_DOWN, 250, 300);
+            f.view.resetViewport();
+            assertEquals(2, f.contacts.size());
+            assertEquals(0, f.contacts.get(1).length);
+            f.view.setDisplaySwitching(true);
+            f.send(ACTION_UP, 250, 300);
+            f.send(ACTION_DOWN, 260, 300);
+            f.send(ACTION_UP, 260, 300);
+            assertEquals(2, f.contacts.size());
+            assertTrue(f.packets.isEmpty());
+
+            f.view.setDisplaySwitching(false);
+            f.view.videoSize(f.view.getWidth(), f.view.getHeight(), 1);
+            f.send(ACTION_DOWN, 260, 300);
+            f.send(ACTION_UP, 260, 300);
+            assertEquals(4, f.contacts.size());
+        });
+    }
+
     @Test public void nativeTouchStillSendsRawContactsInsteadOfMousePackets() throws Exception {
         main(() -> {
             Fixture f = new Fixture();

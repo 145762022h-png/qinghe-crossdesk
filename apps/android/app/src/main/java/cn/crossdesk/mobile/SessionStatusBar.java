@@ -15,7 +15,8 @@ final class SessionStatusBar extends LinearLayout {
     private final MobileUi ui;
     private final LinearLayout viewOnlyChip, micChip, networkChip, privacyChip;
     private final View networkDot, privacyDivider;
-    private final TextView networkText, privacyText;
+    private final TextView networkText, privacyText, displayChip;
+    private boolean wantsDisplay;
     private final MobileUi.Icon privacyIcon;
 
     private String lastNetworkLabel = "", lastPrivacyLabel = "";
@@ -24,7 +25,7 @@ final class SessionStatusBar extends LinearLayout {
 
     SessionStatusBar(Context context, MobileUi ui, Runnable onNetworkClick,
                      Runnable onPrivacyClick, Runnable onStopMic,
-                     OnGenericMotionListener consumeMouse) {
+                     Runnable onDisplayTap, Runnable onDisplayLongPress, OnGenericMotionListener consumeMouse) {
         super(context);
         this.ui = ui;
         setOrientation(HORIZONTAL);
@@ -104,10 +105,55 @@ final class SessionStatusBar extends LinearLayout {
         privacyText.setPadding(ui.dp(4), 0, 0, 0);
         privacyChip.addView(privacyText);
         addView(privacyChip, ui.size(-2, 28));
+
+        displayChip = ui.text("", 11, true);
+        displayChip.setTextColor(Color.WHITE);
+        displayChip.setGravity(Gravity.CENTER);
+        displayChip.setSingleLine(true);
+        displayChip.setPadding(ui.dp(8), 0, ui.dp(8), 0);
+        displayChip.setBackground(ui.background(0x403B82F6, 13));
+        displayChip.setFocusable(true);
+        displayChip.setOnClickListener(v -> onDisplayTap.run());
+        displayChip.setOnLongClickListener(v -> { onDisplayLongPress.run(); return true; });
+        displayChip.setVisibility(GONE);
+        addView(displayChip, ui.size(-2, 26));
+    }
+
+    @Override protected void onMeasure(int widthSpec, int heightSpec) {
+        // Measure natural widths first. Never take space from the mic or privacy controls.
+        boolean fits = wantsDisplay;
+        if (fits && MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED) {
+            int available = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
+            for (int i = 0; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                if (child != displayChip && child.getVisibility() == GONE) continue;
+                LayoutParams lp = (LayoutParams) child.getLayoutParams();
+                child.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), heightSpec);
+                available -= (lp.width >= 0 ? lp.width : child.getMeasuredWidth())
+                        + lp.getMarginStart() + lp.getMarginEnd();
+            }
+            fits = available >= 0;
+        }
+        displayChip.setVisibility(fits ? VISIBLE : GONE);
+        super.onMeasure(widthSpec, heightSpec);
     }
 
     void update(RemoteNetworkStatistics.Snapshot net, RemotePrivacyScreen privacy,
-                boolean viewOnly, boolean micSharing, long now) {
+                boolean viewOnly, boolean micSharing, long now, boolean collapsed,
+                int displayCount, int selectedDisplay, boolean displaySwitching) {
+        boolean show = collapsed && displayCount > 1;
+        if (show != wantsDisplay) { wantsDisplay = show; requestLayout(); }
+        if (show) {
+            String label = displaySwitching ? L10n.tr("切换中…")
+                    : L10n.format("屏{0}/{1}", selectedDisplay + 1, displayCount);
+            if (!TextUtils.equals(displayChip.getText(), label)) {
+                displayChip.setText(label);
+                displayChip.setContentDescription(SessionQuickBar.displayDescription(
+                        selectedDisplay, displayCount, displaySwitching));
+                requestLayout();
+            }
+            displayChip.setEnabled(!displaySwitching);
+        }
         viewOnlyChip.setVisibility(viewOnly ? VISIBLE : GONE);
         micChip.setVisibility(micSharing ? VISIBLE : GONE);
 

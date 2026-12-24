@@ -10,17 +10,12 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.util.List;
 
-/**
- * Adaptive bottom dock for remote sessions.
- * Wide screens (>=600dp, e.g. landscape tablets) use a compact single-row 52dp dock
- * so the remote Windows taskbar stays unobstructed above the dock; narrower screens
- * use a compact 2-row dock. Both layouts expose an explicit collapse button and
- * swipe-down gesture to retract into the floating orb.
- */
+/** Two rows on phones, one row on wide screens and in short landscape windows. */
 @android.annotation.SuppressLint("ViewConstructor")
 final class SessionQuickBar extends LinearLayout {
     interface Callbacks {
@@ -33,6 +28,7 @@ final class SessionQuickBar extends LinearLayout {
         void onFilesTap();
         void onVideoTap();
         void onDisplayTap();
+        void onDisplayLongPress();
         void onMoreTap();
     }
 
@@ -43,23 +39,20 @@ final class SessionQuickBar extends LinearLayout {
     private final Callbacks callbacks;
     private final OnGenericMotionListener consumeMouse;
 
-    private boolean wideMode;
+    private boolean wideMode, compactLandscape, narrowLabels;
+    private int displayCount, selectedDisplay;
+    private boolean displaySwitching;
     private LinearLayout mainRow;
     private LinearLayout shortcutRow;
     private HorizontalScrollView shortcutScroll;
     private LinearLayout shortcutStrip;
-    private TextView moreShortcutBtn;
+    private View moreShortcutBtn;
     private View shortcutDivider;
     private LinearLayout bottomRow;
     private FrameLayout collapseBtn;
 
     private String lastShortcutSignature = "";
     private Boolean lastViewOnly;
-    private String lastHostPlatform;
-    private boolean lastViewOnlyState;
-    private boolean lastMouseVisible;
-    private String lastActiveMenuPage = "";
-    private int lastTransferCount;
 
     private FrameLayout mouseTab, keyboardTab, filesTab, videoTab, moreTab, displayTab;
     private MobileUi.Icon mouseIcon, keyboardIcon, filesIcon, videoIcon, moreIcon, displayIcon;
@@ -84,24 +77,6 @@ final class SessionQuickBar extends LinearLayout {
         setElevation(ui.dp(8));
         setClickable(true);
         setOnGenericMotionListener(consumeMouse);
-
-        wideMode = context.getResources().getDisplayMetrics().widthPixels >= ui.dp(WIDE_THRESHOLD_DP);
-        rebuildLayout();
-    }
-
-    @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-        super.onSizeChanged(w, h, oldw, oldh);
-        if (w <= 0) return;
-        boolean wantWide = w >= ui.dp(WIDE_THRESHOLD_DP);
-        if (wantWide != wideMode) {
-            wideMode = wantWide;
-            post(() -> {
-                rebuildLayout();
-                if (lastHostPlatform != null) {
-                    render(lastHostPlatform, lastViewOnlyState, lastMouseVisible, lastActiveMenuPage, lastTransferCount);
-                }
-            });
-        }
     }
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
@@ -133,7 +108,7 @@ final class SessionQuickBar extends LinearLayout {
         });
     }
 
-    private FrameLayout buildCollapseButton(int widthDp, int heightDp) {
+    private FrameLayout buildCollapseButton() {
         FrameLayout btn = new FrameLayout(getContext());
         btn.setClickable(true);
         btn.setFocusable(true);
@@ -147,8 +122,17 @@ final class SessionQuickBar extends LinearLayout {
         });
         attachSwipeCollapse(btn);
         btn.setOnGenericMotionListener(consumeMouse);
-        MobileUi.Icon icon = ui.icon("chevron_down", ui.secondary);
-        btn.addView(icon, new FrameLayout.LayoutParams(ui.dp(18), ui.dp(18), Gravity.CENTER));
+        ImageView brand = new ImageView(getContext());
+        brand.setImageResource(R.drawable.mobile_orb_brand);
+        brand.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        brand.setBackground(ui.background(Color.WHITE, 14));
+        brand.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        FrameLayout.LayoutParams logo = new FrameLayout.LayoutParams(
+                ui.dp(26), ui.dp(26), Gravity.START | Gravity.CENTER_VERTICAL);
+        logo.setMarginStart(ui.dp(1));
+        btn.addView(brand, logo);
+        btn.addView(ui.icon("chevron_down", ui.ink),
+                new FrameLayout.LayoutParams(ui.dp(12), ui.dp(12), Gravity.END | Gravity.CENTER_VERTICAL));
         return btn;
     }
 
@@ -179,11 +163,8 @@ final class SessionQuickBar extends LinearLayout {
         shortcutStrip.setGravity(Gravity.CENTER_VERTICAL);
         shortcutScroll.addView(shortcutStrip, new FrameLayout.LayoutParams(-2, -1));
 
-        moreShortcutBtn = ui.action("⋯", ui.ink, callbacks::onManageShortcuts);
-        moreShortcutBtn.setTextSize(14);
-        moreShortcutBtn.setMinHeight(ui.dp(32));
+        moreShortcutBtn = ui.iconButton("edit_keys", L10n.tr("管理快捷键"), callbacks::onManageShortcuts);
         moreShortcutBtn.setBackground(ui.background(ui.control, 9));
-        moreShortcutBtn.setContentDescription(L10n.tr("管理快捷键"));
 
         bottomRow = ui.row();
         bottomRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -191,7 +172,8 @@ final class SessionQuickBar extends LinearLayout {
         if (wideMode) {
             mainRow = ui.row();
             mainRow.setGravity(Gravity.CENTER_VERTICAL);
-            mainRow.setPadding(ui.dp(8), ui.dp(4), ui.dp(8), ui.dp(4));
+            int vertical = ui.dp(compactLandscape ? 1 : 4);
+            mainRow.setPadding(ui.dp(6), vertical, ui.dp(6), vertical);
 
             mainRow.addView(shortcutScroll, new LayoutParams(0, ui.dp(36), 1));
 
@@ -206,10 +188,10 @@ final class SessionQuickBar extends LinearLayout {
 
             mainRow.addView(buildVerticalDivider(4));
 
-            collapseBtn = buildCollapseButton(36, 36);
-            mainRow.addView(collapseBtn, ui.size(36, 36));
+            collapseBtn = buildCollapseButton();
+            mainRow.addView(collapseBtn, ui.size(40, 36));
 
-            addView(mainRow, new LayoutParams(-1, ui.dp(52)));
+            addView(mainRow, new LayoutParams(-1, ui.dp(compactLandscape ? 46 : 52)));
         } else {
             FrameLayout handle = new FrameLayout(context);
             handle.setContentDescription(L10n.tr("收起控制栏"));
@@ -231,8 +213,8 @@ final class SessionQuickBar extends LinearLayout {
             moreParams.setMarginStart(ui.dp(6));
             shortcutRow.addView(moreShortcutBtn, moreParams);
 
-            collapseBtn = buildCollapseButton(36, 32);
-            LayoutParams collapseParams = ui.size(36, 32);
+            collapseBtn = buildCollapseButton();
+            LayoutParams collapseParams = ui.size(40, 32);
             collapseParams.setMarginStart(ui.dp(6));
             shortcutRow.addView(collapseBtn, collapseParams);
 
@@ -244,12 +226,22 @@ final class SessionQuickBar extends LinearLayout {
     }
 
     void render(String hostPlatform, boolean viewOnly, boolean mouseVisible,
-                String activeMenuPage, int transferCount) {
-        lastHostPlatform = hostPlatform;
-        lastViewOnlyState = viewOnly;
-        lastMouseVisible = mouseVisible;
-        lastActiveMenuPage = activeMenuPage != null ? activeMenuPage : "";
-        lastTransferCount = transferCount;
+                String activeMenuPage, int transferCount, int displayCount, int selectedDisplay,
+                boolean displaySwitching, boolean compactLandscape, int width) {
+        boolean wide = compactLandscape || width >= ui.dp(WIDE_THRESHOLD_DP);
+        boolean narrow = !wide && width < ui.dp(350);
+        if (bottomRow == null || wideMode != wide || this.compactLandscape != compactLandscape) {
+            wideMode = wide;
+            this.compactLandscape = compactLandscape;
+            rebuildLayout();
+        }
+        boolean tabsChanged = lastViewOnly == null || lastViewOnly != viewOnly
+                || this.displayCount != displayCount || this.selectedDisplay != selectedDisplay
+                || this.displaySwitching != displaySwitching || narrowLabels != narrow;
+        this.displayCount = displayCount;
+        this.selectedDisplay = selectedDisplay;
+        this.displaySwitching = displaySwitching;
+        narrowLabels = narrow;
 
         if (wideMode) {
             shortcutScroll.setVisibility(viewOnly ? GONE : VISIBLE);
@@ -264,29 +256,24 @@ final class SessionQuickBar extends LinearLayout {
 
         if (!viewOnly) renderShortcuts(hostPlatform);
 
-        if (lastViewOnly == null || lastViewOnly != viewOnly) {
+        if (tabsChanged) {
             lastViewOnly = viewOnly;
             buildBottomRow(viewOnly);
         }
 
-        if (viewOnly) {
-            highlight(displayTab, displayIcon, displayLabel, false);
-            highlight(videoTab, videoIcon, videoLabel, "video".equals(activeMenuPage));
-            highlight(moreTab, moreIcon, moreLabel,
-                    "controls".equals(activeMenuPage) || "privacy".equals(activeMenuPage)
-                            || "network".equals(activeMenuPage));
-        } else {
+        highlight(displayTab, displayIcon, displayLabel, displaySwitching);
+        highlight(videoTab, videoIcon, videoLabel, "video".equals(activeMenuPage));
+        highlight(moreTab, moreIcon, moreLabel, "controls".equals(activeMenuPage)
+                || "privacy".equals(activeMenuPage) || "network".equals(activeMenuPage));
+        if (!viewOnly) {
             highlight(mouseTab, mouseIcon, mouseLabel, mouseVisible || "input".equals(activeMenuPage));
             highlight(keyboardTab, keyboardIcon, keyboardLabel, false);
             highlight(filesTab, filesIcon, filesLabel,
                     "files".equals(activeMenuPage) || "browser".equals(activeMenuPage));
-            highlight(videoTab, videoIcon, videoLabel, "video".equals(activeMenuPage));
-            highlight(moreTab, moreIcon, moreLabel,
-                    "controls".equals(activeMenuPage) || "privacy".equals(activeMenuPage)
-                            || "network".equals(activeMenuPage));
             if (fileBadge != null) {
                 if (transferCount > 0) {
-                    fileBadge.setText(transferCount > 99 ? "99+" : String.valueOf(transferCount));
+                    String badge = transferCount > 99 ? "99+" : String.valueOf(transferCount);
+                    if (!TextUtils.equals(badge, fileBadge.getText())) fileBadge.setText(badge);
                     fileBadge.setVisibility(VISIBLE);
                 } else {
                     fileBadge.setVisibility(GONE);
@@ -353,32 +340,39 @@ final class SessionQuickBar extends LinearLayout {
         mouseLabel = keyboardLabel = filesLabel = videoLabel = moreLabel = displayLabel = null;
         fileBadge = null;
 
-        if (viewOnly) {
-            Tab d = addTab("display", L10n.tr("显示器"), callbacks::onDisplayTap, null, false);
-            displayTab = d.frame; displayIcon = d.icon; displayLabel = d.label;
-            Tab v = addTab("sliders", L10n.tr("画面"), callbacks::onVideoTap, null, false);
-            videoTab = v.frame; videoIcon = v.icon; videoLabel = v.label;
-            Tab m = addTab("settings", L10n.tr("更多"), callbacks::onMoreTap, null, false);
-            moreTab = m.frame; moreIcon = m.icon; moreLabel = m.label;
-            if (!wideMode) {
-                FrameLayout inlineCollapse = buildCollapseButton(36, 36);
-                LayoutParams cp = ui.size(36, 36);
-                cp.setMarginStart(ui.dp(4));
-                cp.setMarginEnd(ui.dp(4));
-                bottomRow.addView(inlineCollapse, cp);
-            }
-        } else {
+        if (!viewOnly) {
             Tab ms = addTab("mouse", L10n.tr("鼠标"), callbacks::onMouseTap, callbacks::onMouseLongPress, false);
             mouseTab = ms.frame; mouseIcon = ms.icon; mouseLabel = ms.label;
             Tab kb = addTab("keyboard", L10n.tr("键盘"), callbacks::onKeyboardTap, null, false);
             keyboardTab = kb.frame; keyboardIcon = kb.icon; keyboardLabel = kb.label;
             Tab f = addTab("folder", L10n.tr("文件"), callbacks::onFilesTap, null, true);
             filesTab = f.frame; filesIcon = f.icon; filesLabel = f.label; fileBadge = f.badge;
-            Tab v = addTab("sliders", L10n.tr("画面"), callbacks::onVideoTap, null, false);
-            videoTab = v.frame; videoIcon = v.icon; videoLabel = v.label;
-            Tab m = addTab("settings", L10n.tr("更多"), callbacks::onMoreTap, null, false);
-            moreTab = m.frame; moreIcon = m.icon; moreLabel = m.label;
         }
+        if (displayCount > 1) {
+            String number = (selectedDisplay + 1) + "/" + displayCount;
+            String title = displaySwitching ? L10n.tr("切换中…") : (narrowLabels ? number : L10n.tr("屏") + number);
+            Tab d = addTab("displays", title, callbacks::onDisplayTap, callbacks::onDisplayLongPress, false);
+            displayTab = d.frame; displayIcon = d.icon; displayLabel = d.label;
+            displayTab.setEnabled(!displaySwitching);
+            displayTab.setContentDescription(displayDescription(selectedDisplay, displayCount, displaySwitching));
+        }
+        Tab v = addTab("sliders", L10n.tr("画面"), callbacks::onVideoTap, null, false);
+        videoTab = v.frame; videoIcon = v.icon; videoLabel = v.label;
+        Tab m = addTab("more_horiz", L10n.tr("更多"), callbacks::onMoreTap, null, false);
+        moreTab = m.frame; moreIcon = m.icon; moreLabel = m.label;
+        if (viewOnly && !wideMode) {
+            LayoutParams cp = ui.size(40, 36);
+            cp.setMarginStart(ui.dp(4));
+            cp.setMarginEnd(ui.dp(4));
+            bottomRow.addView(buildCollapseButton(), cp);
+        }
+    }
+
+    static String displayDescription(int index, int count, boolean switching) {
+        String current = L10n.format("当前屏幕 {0}，共 {1} 个屏幕", index + 1, count);
+        if (switching) return current + "，" + L10n.tr("切换中…");
+        return current + (count == 2 ? L10n.format("，点击切换至屏幕 {0}，长按选择屏幕", 2 - index)
+                : L10n.tr("，点击选择屏幕"));
     }
 
     private static final class Tab {
@@ -414,8 +408,11 @@ final class SessionQuickBar extends LinearLayout {
         ui.gap(content, wideMode ? 2 : 3);
         TextView label = ui.text(title, 10, true);
         label.setTextColor(ui.secondary);
-        label.setSingleLine(true);
-        content.addView(label);
+        label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        label.setMaxLines(1);
+        label.setGravity(Gravity.CENTER);
+        label.setAutoSizeTextTypeUniformWithConfiguration(8, 10, 1, android.util.TypedValue.COMPLEX_UNIT_DIP);
+        content.addView(label, new LayoutParams(-1, ui.dp(15)));
         frame.addView(content, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
         TextView badge = null;
         if (withBadge) {
@@ -441,7 +438,7 @@ final class SessionQuickBar extends LinearLayout {
     }
 
     private void highlight(FrameLayout frame, MobileUi.Icon icon, TextView label, boolean active) {
-        if (frame == null) return;
+        if (frame == null || frame.isSelected() == active) return;
         int color = active ? ui.blue : ui.secondary;
         icon.setColor(color);
         label.setTextColor(color);

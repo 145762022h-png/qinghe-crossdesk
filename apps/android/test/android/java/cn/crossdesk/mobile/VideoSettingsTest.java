@@ -13,6 +13,21 @@ public class VideoSettingsTest {
         id=state.begin(second);state.receive(second,id,false);same(first,state.selection);assertTrue(state.failed);state.begin(second);assertFalse(state.failed);
     }
 
+    @Test public void officePresetsDoNotPersistOrInheritPreviousSaveFields() {
+        RemoteVideoSettings state = new RemoteVideoSettings();
+        state.setSupported(true);
+        long manual = state.begin(second, RemoteVideoSettings.SAVE_FRAME_RATE);
+        state.receive(second, manual, true);
+        for (RemoteVideoSettings.Values preset : new RemoteVideoSettings.Values[]{
+                new RemoteVideoSettings.Values(0, 30), first, new RemoteVideoSettings.Values(2, 60)}) {
+            long id = state.begin(preset, 0);
+            assertTrue(id > 0);
+            assertEquals(0, state.lastSaveFields);
+            state.receive(preset, id, true);
+            same(preset, state.selection);
+        }
+    }
+
     @Test public void timeoutLateReplyAndCapabilityLoss(){
         RemoteVideoSettings state=new RemoteVideoSettings();state.setSupported(true);long id=state.begin(first);state.expire(id);assertTrue(state.failed);same(new RemoteVideoSettings.Values(1,30),state.selection);
         state.receive(first,id,true);same(first,state.selection);assertFalse(state.failed);

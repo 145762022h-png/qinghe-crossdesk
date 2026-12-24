@@ -24,6 +24,7 @@ final class SessionControlPanel {
         RemoteNetworkStatistics.Snapshot network();
         RemoteVideoSettings videoSettings();
         String hostPlatform();
+        String displayLabel();
         boolean knownHost();
         boolean gameActive();
         boolean mouseVisible();
@@ -132,7 +133,7 @@ final class SessionControlPanel {
         body.addView(officeHead);
         ui.gap(body, 6);
         java.util.List<TileSpec> tiles = new java.util.ArrayList<>();
-        tiles.add(new TileSpec("display", L10n.tr("显示器"), false, actions::display));
+        tiles.add(new TileSpec("displays", host.displayLabel(), false, actions::display));
         tiles.add(new TileSpec("sliders", L10n.tr("画面设置"), false, () -> host.openPage("video", "controls")));
         tiles.add(new TileSpec("audio", L10n.tr(host.muted() ? "声音已静音" : "声音已开启"), !host.muted(), actions::mute));
         if (!viewOnly) {
@@ -330,7 +331,7 @@ final class SessionControlPanel {
         body.addView(refs.actionButton, ui.size(-1, 44));
     }
 
-    private void onPrivacyAction(MobileUi ui) {
+    void onPrivacyAction(MobileUi ui) {
         NativeSession session = host.session();
         if (session == null || session.isViewOnly()) return;
         RemotePrivacyScreen ps = host.privacy();
@@ -352,33 +353,54 @@ final class SessionControlPanel {
         }
     }
 
+    private static final RemoteVideoSettings.Values[] PRESETS = {
+            new RemoteVideoSettings.Values(0, 30), new RemoteVideoSettings.Values(2, 30),
+            new RemoteVideoSettings.Values(2, 60)
+    };
+    private final TextView[] presetButtons = new TextView[PRESETS.length];
+
     void buildVideoPresets(LinearLayout body) {
         MobileUi ui = host.ui();
-        SessionControls.Actions actions = host.actions();
         body.addView(sectionHeader(ui, L10n.tr("办公画质预设（不改动远端分辨率）")));
         ui.gap(body, 6);
         LinearLayout presets = ui.row();
-        String[] names = {L10n.tr("流畅"), L10n.tr("均衡"), L10n.tr("高清")};
-        int[] qualities = {0, 1, 2};
-        int[] rates = {30, 60, 60};
-        RemoteVideoSettings vs = host.videoSettings();
-        for (int i = 0; i < 3; i++) {
-            final int q = qualities[i], fps = rates[i];
-            boolean selected = vs.supported && vs.selection.quality == q && vs.selection.frameRate == fps;
-            TextView btn = ui.action(names[i], selected ? ui.blue : ui.ink, () -> actions.videoPreset(q, fps));
-            btn.setTextSize(13);
+        String[] names = {L10n.tr("流畅"), L10n.tr("高清办公"), L10n.tr("高刷")};
+        for (int i = 0; i < PRESETS.length; i++) {
+            RemoteVideoSettings.Values preset = PRESETS[i];
+            TextView btn = ui.action(names[i], ui.ink,
+                    () -> host.actions().videoPreset(preset.quality, preset.frameRate));
+            btn.setMaxLines(1);
+            btn.setAutoSizeTextTypeUniformWithConfiguration(10, 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
             btn.setMinHeight(ui.dp(36));
-            GradientDrawable bg = ui.background(selected ? ui.accentSurface : ui.control, 9);
-            if (selected) bg.setStroke(Math.max(1, ui.dp(1)), ui.blue);
-            btn.setBackground(bg);
-            btn.setEnabled(vs.supported);
-            btn.setAlpha(vs.supported ? 1f : 0.45f);
+            btn.setContentDescription(names[i] + " · " + preset.frameRate + " fps");
+            presetButtons[i] = btn;
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ui.dp(36), 1);
             if (i > 0) lp.setMarginStart(ui.dp(6));
             presets.addView(btn, lp);
         }
         body.addView(presets);
         ui.gap(body, 12);
+    }
+
+    void clearVideoPresets() { java.util.Arrays.fill(presetButtons, null); }
+
+    void renderVideoPresets() {
+        MobileUi ui = host.ui();
+        RemoteVideoSettings vs = host.videoSettings();
+        for (int i = 0; i < PRESETS.length; i++) {
+            TextView btn = presetButtons[i];
+            if (btn == null) continue;
+            RemoteVideoSettings.Values preset = PRESETS[i];
+            boolean selected = vs.supported && vs.selection.quality == preset.quality
+                    && vs.selection.frameRate == preset.frameRate;
+            btn.setSelected(selected);
+            btn.setTextColor(selected ? ui.blue : ui.ink);
+            GradientDrawable bg = ui.background(selected ? ui.accentSurface : ui.control, 9);
+            if (selected) bg.setStroke(Math.max(1, ui.dp(1)), ui.blue);
+            btn.setBackground(bg);
+            btn.setEnabled(vs.supported && !vs.pending);
+            btn.setAlpha(vs.supported ? 1f : 0.45f);
+        }
     }
 
     void buildVideoFooter(LinearLayout body) {

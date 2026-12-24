@@ -156,6 +156,24 @@ final class MobileUi {
                     (getHeight()-getPaddingTop()-getPaddingBottom())/24f);
             paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1.7f);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeJoin(Paint.Join.ROUND);
             switch(name){
+                case "more_horiz":
+                    paint.setStyle(Paint.Style.FILL);
+                    for (int x = 5; x <= 19; x += 7) c.drawCircle(x, 12, 1.9f, paint);
+                    break;
+                case "displays":
+                    path(c, 7, 6, 7, 3, 22, 3, 22, 14, 19, 14);
+                    c.drawRoundRect(2, 8, 17, 18, 1.5f, 1.5f, paint);
+                    path(c, 9.5f, 18, 9.5f, 21);
+                    path(c, 6, 21, 13, 21);
+                    break;
+                case "edit_keys":
+                    path(c, 9, 18, 2, 18, 2, 5, 21, 5, 21, 9);
+                    for (int x = 5; x <= 17; x += 4) c.drawPoint(x, 8, paint);
+                    for (int x = 5; x <= 13; x += 4) c.drawPoint(x, 11, paint);
+                    path(c, 6, 14.5f, 10, 14.5f);
+                    path(c, 12, 21, 12.7f, 17.6f, 19.4f, 10.9f, 22.1f, 13.6f, 15.4f, 20.3f, 12, 21);
+                    path(c, 18, 12.4f, 20.6f, 15);
+                    break;
                 case "settings":
                     Path gear=new Path();
                     float[] toothAngles={-17,-10,10,17};

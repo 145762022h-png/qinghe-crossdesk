@@ -40,6 +40,7 @@
 namespace {
 using namespace crossdesk;
 using nlohmann::json;
+constexpr char kAndroidHostName[] = "清禾汇创远控 Android";
 JavaVM* vm = nullptr;
 struct Environment {
   JNIEnv* env = nullptr;
@@ -330,7 +331,7 @@ void Data(const char* data, size_t size, const char* sender, size_t sender_size,
       return;
     }
     const auto response = s->windows_unlock.Handle(std::string_view(data, size), *s->trust,
-        s->controller_login.substr(2), "CrossDesk Android", s->direct);
+        s->controller_login.substr(2), kAndroidHostName, s->direct);
     if (!response.reply.empty()) s->Send(kControlStream, response.reply);
     if (!response.event.empty())
       s->Event(13, {{"state", response.event}, {"target", response.target}, {"blank", response.allow_blank}});
@@ -503,7 +504,7 @@ extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(nTrustInfo)(
     // Clean the temporary JNI copy even when key validation fails.
     struct Clean { std::string& value; ~Clean() { mobile_controller::DeviceTrustIdentity::ClearSecret(value); } } clean{seed};
     mobile_controller::DeviceTrustIdentity trust(seed);
-    const auto info = json{{"pairing", trust.PairingInfo(String(env, device_id), "CrossDesk Android")},
+    const auto info = json{{"pairing", trust.PairingInfo(String(env, device_id), kAndroidHostName)},
                            {"fingerprint", trust.Fingerprint()}}.dump();
     return env->NewStringUTF(info.c_str());
   } catch (const std::exception&) { return nullptr; }
@@ -657,9 +658,11 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nWindowsUnlock)(
   return !packet.empty() && MiniRtcSendReliableDataFrame(s->controller, packet.data(), packet.size(),
                                                           kControlStream) == 0;
 }
-extern "C" JNIEXPORT void JNICALL JNI_METHOD(nReady)(JNIEnv* env, jclass, jlong handle, jstring version, jbyteArray preferences) {
-  auto* s = From(handle); if (!s || !s->controller) return;
-  auto action = MakeHostInformation("CrossDesk Android", {}, true, String(env, version), HostPlatform::Android);
+static void SendHostInformation(JNIEnv* env, jlong handle, jstring version,
+                                jboolean supports_privacy_screen, jbyteArray preferences) {
+  auto* s = From(handle); if (!s || !s->controller || s->stopping) return;
+  auto action = MakeHostInformation(kAndroidHostName, {}, supports_privacy_screen == JNI_TRUE,
+                                    String(env, version), HostPlatform::Android);
   action.i.supports_video_codec_status = true;
   action.i.supports_cursor_image = true;
   if (preferences && env->GetArrayLength(preferences) <= 65536) {
@@ -670,6 +673,15 @@ extern "C" JNIEXPORT void JNICALL JNI_METHOD(nReady)(JNIEnv* env, jclass, jlong 
   }
   s->Send(kControlStream, mobile_controller::DeviceTrustIdentity::Advertise(action.to_json()));
   FreeRemoteAction(action);
+}
+extern "C" JNIEXPORT void JNICALL JNI_METHOD(nReady)(
+    JNIEnv* env, jclass, jlong handle, jstring version, jbyteArray preferences, jboolean supports_privacy_screen) {
+  SendHostInformation(env, handle, version, supports_privacy_screen, preferences);
+}
+extern "C" JNIEXPORT void JNICALL JNI_METHOD(nUpdateHostInformation)(
+    JNIEnv* env, jclass, jlong handle, jstring version, jboolean supports_privacy_screen) {
+  // Capability changes must never replay the initial resolution preferences.
+  SendHostInformation(env, handle, version, supports_privacy_screen, nullptr);
 }
 extern "C" JNIEXPORT void JNICALL JNI_METHOD(nTouch)(
     JNIEnv* env, jclass, jlong handle, jint display, jfloatArray values, jboolean pen) {

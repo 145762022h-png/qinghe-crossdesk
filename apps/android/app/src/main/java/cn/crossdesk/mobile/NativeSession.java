@@ -100,11 +100,18 @@ final class NativeSession implements AutoCloseable {
     RemoteMouseInput.WheelBackend wheelBackend() { return wheelBackend; }
     // Checked on submission so releases queued before switching retain their RTC order.
     private volatile boolean viewOnly;
+    // Scoped to this connection, including Activity recreation and background service handoff.
+    boolean autoPrivacyAttempted;
     boolean isViewOnly() { return viewOnly; }
     void setViewOnly(boolean value) {
         if (viewOnly == value) return;
         viewOnly = value;
+        if (value) autoPrivacyAttempted = true; // Returning to control is not a new connection.
         files.pauseSending(value);
+        if (connected) execute(() -> {
+            if (connected && handle != 0 && viewOnly == value)
+                nUpdateHostInformation(handle, BuildConfig.VERSION_NAME, !value);
+        });
         if (value) {
             clipboardSync.setEnabled(false);
             downloadPending = false;
@@ -278,6 +285,7 @@ final class NativeSession implements AutoCloseable {
     RemoteCursorBitmap cursorBitmap;
     int cursorDisplay = -1;
     int frameDisplay = -1;
+    private int requestedDisplay; // Main thread. Ignore queued callbacks after a rollback.
     float cursorX, cursorY;
     private int touchDisplay;
     final RemotePrivacyScreen privacyScreen = new RemotePrivacyScreen();
@@ -521,7 +529,9 @@ final class NativeSession implements AutoCloseable {
                         if (connected) return; // Repeated transport readiness is the same desktop session.
                         verifiedKey = detail;
                         connected = true; main.removeCallbacks(timeout);
-                        nReady(handle,BuildConfig.VERSION_NAME,resolutionStore.load(host,port,remote).toString().getBytes(StandardCharsets.UTF_8));
+                        nReady(handle, BuildConfig.VERSION_NAME,
+                                resolutionStore.load(host, port, remote).toString().getBytes(StandardCharsets.UTF_8),
+                                !viewOnly);
                         scheduleFirstFrameRetry(1);
                         audio = new AudioPlayer();
                         nControl(handle, 2, 1);
@@ -611,6 +621,7 @@ final class NativeSession implements AutoCloseable {
                     int width = event.getInt("width"), height = event.getInt("height");
                     int display = event.getInt("display");
                     ui(() -> {
+                        if (display != requestedDisplay) return;
                         frameDisplay = display;
                         listener.videoSize(width, height);
                     });
@@ -763,7 +774,10 @@ final class NativeSession implements AutoCloseable {
         return true;
     }
     void control(int type, int value) {
-        if (type == 4 && frameDisplay != value) frameDisplay = -1;
+        if (type == 4) {
+            requestedDisplay = value;
+            frameDisplay = -1;
+        }
         AudioPlayer player = audio;
         if (type == 2 && player != null) player.setEnabled(value != 0);
         execute(() -> {
@@ -874,7 +888,9 @@ final class NativeSession implements AutoCloseable {
     static native boolean isDomainEndpoint(String input);
     private static native boolean nConnect(long handle, String identity, String remote, String password, String expectedKey, boolean saved, boolean forceRelay, boolean windowsUnlock);
     private static native boolean nWindowsUnlock(long handle, String target, byte[] password, boolean blank);
-    private static native void nReady(long handle,String appVersion,byte[] displayResolutions);
+    private static native void nReady(long handle, String appVersion, byte[] displayResolutions,
+                                      boolean supportsPrivacyScreen);
+    private static native void nUpdateHostInformation(long handle, String appVersion, boolean supportsPrivacyScreen);
     private static native void nTouch(long handle, int display, float[] points, boolean pen);
     private static native void nPointer(long handle, float x, float y, int flag, int wheel, boolean compatibilityClick);
     private static native void nGameInput(long handle, int control, float x, float y, int binding, boolean relative);
