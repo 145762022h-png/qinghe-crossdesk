@@ -62,7 +62,7 @@ final class AboutPages {
         openParent.run();
     }
     void show(){
-        LinearLayout content=activity.formPage("about",L10n.tr("关于 清禾汇创远控"),settings);
+        LinearLayout content=activity.formPage("about",L10n.tr("关于 清禾远控"),settings);
         LinearLayout version=activity.section(content,"");value(version,L10n.tr("版本"),applicationVersion());
         updateRow=ui.row();updateRow.setPadding(ui.dp(16),0,ui.dp(16),0);updateRow.addView(activity.updateDot(),ui.size(8,8));
         updateLink=ui.action("",ui.blue,()->open("https://remote.4qi.cn/"));updateLink.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);updateLink.setPadding(ui.dp(8),ui.dp(12),0,ui.dp(12));updateRow.addView(updateLink,new LinearLayout.LayoutParams(0,-2,1));version.addView(updateRow);

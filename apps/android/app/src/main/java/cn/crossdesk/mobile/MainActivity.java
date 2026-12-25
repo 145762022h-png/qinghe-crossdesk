@@ -504,7 +504,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         LinearLayout toolbar=row();toolbar.setClipChildren(false);toolbar.setClipToPadding(false);header.addView(toolbar,ui.size(-1,48));
         ImageView brandLogo=new ImageView(this);brandLogo.setImageResource(R.drawable.mobile_brand);brandLogo.setScaleType(ImageView.ScaleType.CENTER_CROP);brandLogo.setBackground(ui.background(Color.WHITE,8));brandLogo.setClipToOutline(true);brandLogo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout.LayoutParams logoParams=ui.size(28,28);logoParams.setMarginEnd(dp(10));toolbar.addView(brandLogo,logoParams);
-        TextView brandTitle=text("清禾汇创远控",17,true);brandTitle.setSingleLine(true);toolbar.addView(brandTitle,new LinearLayout.LayoutParams(0,-2,1));
+        TextView brandTitle=text("清禾远控",17,true);brandTitle.setSingleLine(true);toolbar.addView(brandTitle,new LinearLayout.LayoutParams(0,-2,1));
         FrameLayout announcementButton=(FrameLayout)ui.iconButton("envelope",L10n.tr("通知公告"),this::announcements);announcementButton.setClipChildren(false);
         announcementBadge=text("",10,true);announcementBadge.setTextColor(Color.WHITE);announcementBadge.setGravity(Gravity.CENTER);announcementBadge.setMinWidth(dp(16));announcementBadge.setPadding(dp(4),0,dp(4),0);announcementBadge.setBackground(ui.background(DANGER_FILL,12));announcementBadge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         FrameLayout.LayoutParams badgePosition=new FrameLayout.LayoutParams(-2,dp(16),Gravity.TOP|Gravity.END);badgePosition.topMargin=-dp(3);badgePosition.setMarginEnd(-dp(5));announcementButton.addView(announcementBadge,badgePosition);renderAnnouncements();
@@ -1684,7 +1684,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     private void secureAttention(){
         if(!ready||session==null||!hostPlatform.equals("windows"))return;
-        if(!remoteServiceAvailable){controlFeedback(L10n.tr("请在远端启用清禾汇创远控系统服务后重试"));return;}
+        if(!remoteServiceAvailable){controlFeedback(L10n.tr("请在远端启用清禾远控系统服务后重试"));return;}
         session.secureAttention();
     }
     private String connectedDeviceLabel(){
@@ -1923,8 +1923,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         String directory = new java.io.File(getNoBackupFilesDir(), "diagnostics").getAbsolutePath();
         String report = NativeSession.diagnosticReport(directory, host, port, failure);
         if (report.isEmpty()) { toast(L10n.tr("复制失败，请重试")); return; }
-        getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("清禾汇创远控",
-                "清禾汇创远控 " + applicationVersion() + " (Android)\n" + report));
+        getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("清禾远控",
+                "清禾远控 " + applicationVersion() + " (Android)\n" + report));
         toast(L10n.tr("已复制到剪贴板"));
     }
 

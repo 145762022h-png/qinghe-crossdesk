@@ -40,7 +40,7 @@
 namespace {
 using namespace crossdesk;
 using nlohmann::json;
-constexpr char kAndroidHostName[] = "清禾汇创远控 Android";
+constexpr char kAndroidHostName[] = "清禾远控 Android";
 JavaVM* vm = nullptr;
 struct Environment {
   JNIEnv* env = nullptr;

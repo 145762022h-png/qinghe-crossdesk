@@ -63,7 +63,7 @@ final class AppUpdateInstaller {
             try {
                 activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.fromParts("package", activity.getPackageName(), null)));
-                Toast.makeText(activity, L10n.tr("请允许 清禾汇创远控 安装未知应用，然后返回重试。"),
+                Toast.makeText(activity, L10n.tr("请允许 清禾远控 安装未知应用，然后返回重试。"),
                         Toast.LENGTH_LONG).show();
             } catch (ActivityNotFoundException | SecurityException error) {
                 setStatus(Status.INSTALL_FAILED);
