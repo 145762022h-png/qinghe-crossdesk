@@ -14,12 +14,12 @@ public class VideoSettingsTest {
     }
 
     @Test public void officePresetsDoNotPersistOrInheritPreviousSaveFields() {
-        RemoteVideoSettings state = new RemoteVideoSettings();
+        RemoteVideoSettings state = new RemoteVideoSettings(1);
         state.setSupported(true);
         long manual = state.begin(second, RemoteVideoSettings.SAVE_FRAME_RATE);
         state.receive(second, manual, true);
         for (RemoteVideoSettings.Values preset : new RemoteVideoSettings.Values[]{
-                new RemoteVideoSettings.Values(0, 30), first, new RemoteVideoSettings.Values(2, 60)}) {
+                new RemoteVideoSettings.Values(0, 30, 0), first, new RemoteVideoSettings.Values(2, 60, 2)}) {
             long id = state.begin(preset, 0);
             assertTrue(id > 0);
             assertEquals(0, state.lastSaveFields);

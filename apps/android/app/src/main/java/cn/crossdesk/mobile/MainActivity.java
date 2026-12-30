@@ -1110,7 +1110,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             public void videoPreset(int quality, int frameRate) {
                 // Presets are session-only. Manual quality/fps edits retain their own save flags.
                 if (!videoSettings.pending)
-                    updateVideoSettings(new RemoteVideoSettings.Values(quality, frameRate), 0);
+                    updateVideoSettings(new RemoteVideoSettings.Values(quality, frameRate,
+                            videoSettings.selection.preference), 0);
             }
             public void retryVideoSettings() {
                 if (videoSettings.failed) updateVideoSettings(videoSettings.lastRequested, videoSettings.lastSaveFields);

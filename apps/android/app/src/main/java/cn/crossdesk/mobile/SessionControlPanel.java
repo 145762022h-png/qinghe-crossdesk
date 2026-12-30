@@ -354,8 +354,8 @@ final class SessionControlPanel {
     }
 
     private static final RemoteVideoSettings.Values[] PRESETS = {
-            new RemoteVideoSettings.Values(0, 30), new RemoteVideoSettings.Values(2, 30),
-            new RemoteVideoSettings.Values(2, 60)
+            new RemoteVideoSettings.Values(0, 30, 0), new RemoteVideoSettings.Values(2, 30, 1),
+            new RemoteVideoSettings.Values(2, 60, 2)
     };
     private final TextView[] presetButtons = new TextView[PRESETS.length];
 
