@@ -1,9 +1,11 @@
 #include "folder_dialog.h"
 
 #include <commctrl.h>
+#include <shlobj.h>
 #include <shobjidl.h>
 #include <wrl/client.h>
 
+#include <filesystem>
 #include <memory>
 #include <system_error>
 
@@ -67,13 +69,20 @@ std::string ChooseWindowsPath(HWND owner, WindowsPathKind kind,
   CheckDialogResult(apartment.result);
 
   const bool save = kind == WindowsPathKind::diagnostic_zip;
+  const bool pick_image = kind == WindowsPathKind::privacy_wallpaper_image;
   Microsoft::WRL::ComPtr<IFileDialog> dialog;
   CheckDialogResult(CoCreateInstance(save ? __uuidof(FileSaveDialog) : __uuidof(FileOpenDialog),
                                      nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)));
   FILEOPENDIALOGOPTIONS options{};
   CheckDialogResult(dialog->GetOptions(&options));
   options |= FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR;
-  options |= save ? (FOS_OVERWRITEPROMPT | FOS_DONTADDTORECENT) : FOS_PICKFOLDERS;
+  if (save) {
+    options |= FOS_OVERWRITEPROMPT | FOS_DONTADDTORECENT;
+  } else if (pick_image) {
+    options |= FOS_FILEMUSTEXIST;
+  } else {
+    options |= FOS_PICKFOLDERS;
+  }
   CheckDialogResult(dialog->SetOptions(options));
   if (!title.empty()) dialog->SetTitle(PathFromUtf8(title).c_str());
   if (save) {
@@ -81,6 +90,40 @@ std::string ChooseWindowsPath(HWND owner, WindowsPathKind kind,
     CheckDialogResult(dialog->SetFileTypes(1, &filter));
     CheckDialogResult(dialog->SetDefaultExtension(L"zip"));
     CheckDialogResult(dialog->SetFileName(PathFromUtf8(initial).c_str()));
+  } else if (pick_image) {
+    static constexpr COMDLG_FILTERSPEC filters[] = {
+        {L"图片文件 (*.png;*.jpg;*.jpeg;*.bmp;*.gif)", L"*.png;*.jpg;*.jpeg;*.bmp;*.gif"},
+        {L"所有文件 (*.*)", L"*.*"},
+    };
+    CheckDialogResult(dialog->SetFileTypes(2, filters));
+    CheckDialogResult(dialog->SetFileTypeIndex(1));
+    std::filesystem::path start_dir;
+    if (!initial.empty()) {
+      std::error_code ec;
+      const auto init_path = PathFromUtf8(initial);
+      if (std::filesystem::is_directory(init_path, ec) && !ec) {
+        start_dir = init_path;
+      } else {
+        const auto parent = init_path.parent_path();
+        if (!parent.empty() && std::filesystem::is_directory(parent, ec) && !ec) {
+          start_dir = parent;
+        }
+      }
+    }
+    if (start_dir.empty()) {
+      PWSTR pictures = nullptr;
+      if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Pictures, 0, nullptr, &pictures)) && pictures) {
+        start_dir = pictures;
+        CoTaskMemFree(pictures);
+      }
+    }
+    if (!start_dir.empty()) {
+      Microsoft::WRL::ComPtr<IShellItem> folder;
+      if (SUCCEEDED(SHCreateItemFromParsingName(start_dir.c_str(), nullptr,
+                                                IID_PPV_ARGS(&folder)))) {
+        dialog->SetFolder(folder.Get());
+      }
+    }
   } else if (!initial.empty()) {
     Microsoft::WRL::ComPtr<IShellItem> folder;
     if (SUCCEEDED(SHCreateItemFromParsingName(PathFromUtf8(initial).c_str(), nullptr,

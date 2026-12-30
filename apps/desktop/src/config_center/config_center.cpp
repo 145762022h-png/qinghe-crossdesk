@@ -189,7 +189,13 @@ int ConfigCenter::Load(LoadMode mode) {
       ini_->GetLongValue(section_, "language", LanguageSettingValue(language_)));
   theme_preference_ = ParseThemePreference(ini_->GetValue(section_, "theme", "system"));
 
-  enable_ip_direct_ = ini_->GetBoolValue(section_, "enable_ip_direct", true);
+  enable_ip_direct_ = ini_->GetBoolValue(section_, "enable_ip_direct",
+#if defined(QINGHE_ENTERPRISE)
+                                         false
+#else
+                                         true
+#endif
+  );
   ip_direct_only_ = ini_->GetBoolValue(section_, "ip_direct_only", false);
   connection_mode_ =
       enable_ip_direct_ &&
@@ -239,10 +245,10 @@ int ConfigCenter::Load(LoadMode mode) {
     persist_config_migration = true;
   }
   direct_start_bitrate_bps_ = ReadStartingBitrate(
-      *ini_, section_, "direct_start_bitrate_bps", MiniRtcDefaultStartBitrateBps,
+      *ini_, section_, "direct_start_bitrate_bps", kDefaultDirectStartBitrateBps,
       &ini_->invalid_start_bitrates);
   relay_start_bitrate_bps_ = ReadStartingBitrate(
-      *ini_, section_, "relay_start_bitrate_bps", MiniRtcDefaultStartBitrateBps,
+      *ini_, section_, "relay_start_bitrate_bps", kDefaultRelayStartBitrateBps,
       &ini_->invalid_start_bitrates);
   disable_receiver_padding_probing_ = ini_->GetBoolValue(
       section_, "disable_receiver_padding_probing",
@@ -331,14 +337,28 @@ int ConfigCenter::Load(LoadMode mode) {
       ini_->GetBoolValue(section_, "enable_autostart", enable_autostart_);
   enable_daemon_ = ini_->GetBoolValue(section_, "enable_daemon", enable_daemon_);
   enable_privacy_screen_.store(
-      ini_->GetBoolValue(section_, "enable_privacy_screen", false));
+      ini_->GetBoolValue(section_, "enable_privacy_screen",
+#if defined(QINGHE_ENTERPRISE)
+                         true
+#else
+                         false
+#endif
+      ));
+  privacy_on_remote_control_.store(
+      ini_->GetBoolValue(section_, "privacy_on_remote_control",
+#if defined(QINGHE_ENTERPRISE)
+                         true
+#else
+                         false
+#endif
+      ));
   privacy_local_unlock_allowed_.store(
       ini_->GetBoolValue(section_, "privacy_local_unlock_allowed", true));
 #ifdef __APPLE__
   auto_virtual_display_.store(ini_->GetBoolValue(section_, "auto_virtual_display", true));
   macos_immersive_fullscreen_.store(ini_->GetBoolValue(section_, "macos_immersive_fullscreen", true));
 #endif
-#if defined(_WIN32) || defined(__APPLE__)
+#if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   // Older versions allowed both switches to be set. Display-off took precedence.
   // Never switch to display-off implicitly on Windows x86. On macOS 13, use
   // a black cover for a profile that requests physical display isolation.
@@ -350,16 +370,21 @@ int ConfigCenter::Load(LoadMode mode) {
     privacy_mode = PrivacyScreenMode::black;
   }
   privacy_screen_mode_.store(privacy_mode);
-#elif defined(__linux__) && !defined(__OHOS__)
-  persist_config_migration |= ini_->Delete(section_, "privacy_black_screen");
-  persist_config_migration |= ini_->Delete(section_, "privacy_display_off");
 #endif
   mute_local_audio_.store(ini_->GetBoolValue(section_, "mute_local_audio", false));
+  auto_switch_microphone_input_.store(
+      ini_->GetBoolValue(section_, "auto_switch_microphone_input", true));
 #ifdef _WIN32
   capture_all_audio_outputs_.store(ini_->GetBoolValue(section_, "capture_all_audio_outputs", false));
 #endif
   lock_on_disconnect_.store(
-      ini_->GetBoolValue(section_, "lock_on_disconnect", false));
+      ini_->GetBoolValue(section_, "lock_on_disconnect",
+#if defined(QINGHE_ENTERPRISE)
+                         true
+#else
+                         false
+#endif
+      ));
   keep_awake_ = ParseKeepAwakeMode(ini_->GetValue(section_, "keep_awake", "off"))
                     .value_or(KeepAwakeMode::off);
   roughtime_enabled_.store(ini_->GetBoolValue(section_, "enable_roughtime", false));
@@ -392,6 +417,32 @@ int ConfigCenter::Load(LoadMode mode) {
   }
   swap_macos_ctrl_cmd_.store(
       ini_->GetBoolValue(section_, "swap_macos_ctrl_cmd", true));
+  const auto shortcut = [&](shortcuts::Action action, const char* name) {
+    const long value = ini_->GetLongValue(section_, name, shortcuts::kDefaults[action]);
+    return value >= 0 && value <= 0x1fff && shortcuts::Valid(action, static_cast<int>(value))
+               ? static_cast<int>(value) : shortcuts::kDefaults[action];
+  };
+  local_shortcuts_.bindings = {
+      shortcut(shortcuts::Fullscreen, "shortcut_fullscreen"),
+      shortcut(shortcuts::ExitGame, "shortcut_exit_game"),
+      shortcut(shortcuts::ReleaseGallery, "shortcut_release_gallery"),
+      shortcut(shortcuts::PreviousTab, "shortcut_previous_tab"),
+      shortcut(shortcuts::NextTab, "shortcut_next_tab"),
+      shortcut(shortcuts::ToggleWindow, "shortcut_toggle_window"),
+      shortcut(shortcuts::PrivacyUnlock, "shortcut_privacy_unlock"),
+      shortcut(shortcuts::CycleCursor, "shortcut_cycle_cursor")};
+  const long disabled = ini_->GetLongValue(section_, "shortcut_disabled_mask", 0);
+  local_shortcuts_.disabled = disabled > 0 ? disabled : 0;
+  // Preserve existing custom shortcuts if an older profile already uses the new default.
+  for (auto action : {shortcuts::ToggleWindow, shortcuts::PrivacyUnlock, shortcuts::CycleCursor}) {
+    const auto active = LocalShortcuts();
+    for (int i = 0; i < action; ++i)
+      if (active[action] && active[i] == active[action]) local_shortcuts_.disabled.set(action);
+  }
+  if (shortcuts::Conflict(LocalShortcuts())) {
+    local_shortcuts_.bindings = shortcuts::kDefaults;
+    local_shortcuts_.disabled = disabled > 0 ? disabled : 0;
+  }
 #ifdef _WIN32
   global_keyboard_hook_.store(ini_->GetBoolValue(section_, "global_keyboard_hook", true));
 #endif
@@ -423,7 +474,74 @@ int ConfigCenter::Load(LoadMode mode) {
   auto_download_updates_ = ini_->GetBoolValue(
       section_, "auto_download_updates", kDefaultAutoDownloadUpdates);
   auto_install_updates_ = ini_->GetBoolValue(section_, "auto_install_updates", false);
+#if defined(QINGHE_ENTERPRISE)
+  if (enable_ip_direct_ || ip_direct_only_ ||
+      connection_mode_ != CONNECTION_MODE::DEVICE_ID ||
+      !ini_->GetValue(section_, "enable_ip_direct", nullptr) ||
+      !ini_->GetValue(section_, "ip_direct_only", nullptr)) {
+    persist_config_migration = true;
+  }
+  enable_ip_direct_ = false;
+  ip_direct_only_ = false;
+  connection_mode_ = CONNECTION_MODE::DEVICE_ID;
+  ini_->SetBoolValue(section_, "enable_ip_direct", false);
+  ini_->SetBoolValue(section_, "ip_direct_only", false);
+  if (!ini_->GetBoolValue(section_, "qinghe_self_updater_v1", false)) {
+    auto_download_updates_ = true;
+    auto_install_updates_ = false;
+    ini_->SetBoolValue(section_, "auto_download_updates", true);
+    ini_->SetBoolValue(section_, "auto_install_updates", false);
+    ini_->SetBoolValue(section_, "qinghe_self_updater_v1", true);
+    persist_config_migration = true;
+  }
+  if (!enable_self_hosted_ ||
+      enterprise::IsBlockedPublicServerHost(signal_server_host_.c_str()) ||
+      signal_server_host_ == "39.109.62.169" ||
+      signal_server_port_ < 1 || signal_server_port_ > 65535) {
+    enable_self_hosted_ = true;
+    signal_server_host_ = enterprise::kQingHeSignalHost;
+    signal_server_port_ = enterprise::kQingHeSignalPort;
+    ini_->SetBoolValue(section_, "enable_self_hosted", true);
+    ini_->SetValue(section_, "signal_server_host", signal_server_host_.c_str());
+    ini_->SetLongValue(section_, "signal_server_port", signal_server_port_);
+    persist_config_migration = true;
+  }
+  bool migrated_saved_servers = false;
+  for (auto& srv : saved_servers_) {
+    if (srv.host == "39.109.62.169") {
+      srv.host = enterprise::kQingHeSignalHost;
+      srv.port = enterprise::kQingHeSignalPort;
+      migrated_saved_servers = true;
+    }
+  }
+  if (migrated_saved_servers && mode == LoadMode::RepairFile) {
+    SaveServers(saved_servers_);
+  }
+  if (saved_servers_.empty()) {
+    if (auto def_srv = SignalServer::Parse(enterprise::kQingHeSignalHost,
+                                           enterprise::kQingHeSignalPort,
+                                           enterprise::kQingHeServerLabel)) {
+      saved_servers_.push_back(*def_srv);
+      if (mode == LoadMode::RepairFile && !SaveServers(saved_servers_))
+        LOG_WARN("Could not save default enterprise server list");
+    }
+  }
+  if (!ini_->GetValue(section_, "enable_privacy_screen", nullptr)) {
+    ini_->SetBoolValue(section_, "enable_privacy_screen", true);
+    persist_config_migration = true;
+  }
+  if (!ini_->GetValue(section_, "privacy_on_remote_control", nullptr)) {
+    ini_->SetBoolValue(section_, "privacy_on_remote_control", true);
+    persist_config_migration = true;
+  }
+  if (!ini_->GetValue(section_, "lock_on_disconnect", nullptr)) {
+    ini_->SetBoolValue(section_, "lock_on_disconnect", true);
+    persist_config_migration = true;
+  }
+#endif
 
+  confirm_file_transfer_close_ =
+      ini_->GetBoolValue(section_, "confirm_file_transfer_close", true);
   const char* file_transfer_save_path_value =
       ini_->GetValue(section_, "file_transfer_save_path", nullptr);
   if (file_transfer_save_path_value != nullptr &&
@@ -530,18 +648,21 @@ int ConfigCenter::Save() {
   ini_->SetBoolValue(section_, "enable_daemon", enable_daemon_);
   ini_->SetBoolValue(section_, "enable_privacy_screen",
                     enable_privacy_screen_.load());
+  ini_->SetBoolValue(section_, "privacy_on_remote_control",
+                    privacy_on_remote_control_.load());
   ini_->SetBoolValue(section_, "privacy_local_unlock_allowed",
                     privacy_local_unlock_allowed_.load());
 #ifdef __APPLE__
   ini_->SetBoolValue(section_, "auto_virtual_display", auto_virtual_display_.load());
   ini_->SetBoolValue(section_, "macos_immersive_fullscreen", macos_immersive_fullscreen_.load());
 #endif
-#if defined(_WIN32) || defined(__APPLE__)
+#if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   const auto privacy_mode = GetPrivacyScreenMode();
   ini_->SetBoolValue(section_, "privacy_black_screen", privacy_mode == PrivacyScreenMode::black);
   ini_->SetBoolValue(section_, "privacy_display_off", privacy_mode == PrivacyScreenMode::display_off);
 #endif
   ini_->SetBoolValue(section_, "mute_local_audio", mute_local_audio_.load());
+  ini_->SetBoolValue(section_, "auto_switch_microphone_input", AutoSwitchMicrophoneInput());
 #ifdef _WIN32
   ini_->SetBoolValue(section_, "capture_all_audio_outputs", capture_all_audio_outputs_.load());
 #endif
@@ -568,6 +689,7 @@ int ConfigCenter::Save() {
   ini_->SetBoolValue(section_, "auto_download_updates", auto_download_updates_);
   ini_->SetBoolValue(section_, "auto_install_updates", auto_install_updates_);
 
+  ini_->SetBoolValue(section_, "confirm_file_transfer_close", confirm_file_transfer_close_);
   ini_->SetValue(section_, "file_transfer_save_path",
                 file_transfer_save_path_.c_str());
 
@@ -634,11 +756,23 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
   const bool enable_ip = (import_ip_policy || apply_lan_availability) &&
       host.GetBoolValue(section_, "shared_lan_policy", false)
       ? host.GetBoolValue(section_, "enable_ip_direct", false) : enable_ip_direct_;
+#if defined(QINGHE_ENTERPRISE)
+  (void)ip_only;
+  (void)enable_ip;
+  const bool ip_only_effective = false;
+  const bool enable_ip_effective = false;
+#else
+  const bool ip_only_effective = ip_only;
+  const bool enable_ip_effective = enable_ip;
+#endif
   const bool self_hosted = host.GetBoolValue(section_, "enable_self_hosted", false);
   const auto proxy = ReadProxy(host, section_);
   if (!ValidProxySettings(proxy)) return -1;
   const std::string server = host.GetValue(section_, "signal_server_host", "");
   const long port = host.GetLongValue(section_, "signal_server_port", 0);
+#if defined(QINGHE_ENTERPRISE)
+  if (!self_hosted || enterprise::IsBlockedPublicServerHost(server.c_str())) return -1;
+#endif
   if (!allow_server_change && (self_hosted != enable_self_hosted_ ||
       (self_hosted && (server != signal_server_host_ || port != signal_server_port_)))) return -1;
   const long turn = host.GetLongValue(section_, "turn_mode", static_cast<long>(turn_mode_));
@@ -647,9 +781,9 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
   const auto format = VideoFormatFromSetting(host.GetLongValue(
       section_, "video_encode_format", static_cast<long>(video_encode_format_)));
   const int direct_bps = ReadStartingBitrate(
-      host, section_, "direct_start_bitrate_bps", MiniRtcDefaultStartBitrateBps);
+      host, section_, "direct_start_bitrate_bps", kDefaultDirectStartBitrateBps);
   const int relay_bps = ReadStartingBitrate(
-      host, section_, "relay_start_bitrate_bps", MiniRtcDefaultStartBitrateBps);
+      host, section_, "relay_start_bitrate_bps", kDefaultRelayStartBitrateBps);
   const bool disable_receiver_padding_probing = host.GetBoolValue(
       section_, "disable_receiver_padding_probing",
       kDefaultDisableReceiverPaddingProbing);
@@ -667,8 +801,8 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
   const auto directory = config_path_.parent_path();
   if (!ImportProxyCredential(proxy, directory, host.GetValue(section_, "network_proxy_sealed", ""))) return -1;
 #endif
-  if (StoreValues({{"enable_ip_direct", enable_ip ? "true" : "false"},
-                   {"ip_direct_only", ip_only ? "true" : "false"},
+  if (StoreValues({{"enable_ip_direct", enable_ip_effective ? "true" : "false"},
+                   {"ip_direct_only", ip_only_effective ? "true" : "false"},
                    {"enable_self_hosted", self_hosted ? "true" : "false"},
                    {"signaling_proxy", proxy.mode == ProxyMode::SignalingOnly ? proxy.url : ""},
                    {"network_proxy_mode", std::to_string(static_cast<int>(proxy.mode))},
@@ -691,8 +825,8 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
     if (save_failed) *save_failed = true;
     return -1;
   }
-  ip_direct_only_ = ip_only;
-  enable_ip_direct_ = enable_ip;
+  ip_direct_only_ = ip_only_effective;
+  enable_ip_direct_ = enable_ip_effective;
   enable_self_hosted_ = self_hosted;
   { std::lock_guard lock(proxy_mutex_); proxy_ = proxy; }
 #ifdef _WIN32
@@ -756,6 +890,9 @@ int ConfigCenter::SetConnectionMode(CONNECTION_MODE mode) {
 }
 
 int ConfigCenter::SetNetworkAccess(bool enable_ip, bool ip_only) {
+#if defined(QINGHE_ENTERPRISE)
+  if (enable_ip || ip_only) return -1;
+#endif
   if (enable_ip == enable_ip_direct_ && ip_only == ip_direct_only_) return 0;
   const auto mode = enable_ip ? connection_mode_ : CONNECTION_MODE::DEVICE_ID;
   if (StoreValues({{"enable_ip_direct", enable_ip ? "true" : "false"},
@@ -952,6 +1089,10 @@ bool ConfigCenter::SaveServers(const std::vector<SignalServer>& servers) {
 }
 
 bool ConfigCenter::SelectServer(const SignalServer& server, const std::function<bool()>& publish) {
+#if defined(QINGHE_ENTERPRISE)
+  if (server.Public() || enterprise::IsBlockedPublicServerHost(server.host.c_str()))
+    return false;
+#endif
   if (!server.Public() && SignalServer::Parse(server.host, server.port, server.name) != server)
     return false;
   const auto previous_host = signal_server_host_;
@@ -989,6 +1130,9 @@ int ConfigCenter::SetServerHost(const std::string& host) {
   if (MiniRtcParseSignalServerAddress(host.data(), host.size(), &address) != 0) return -1;
   if (address.port) return SetServerEndpoint(host, address.port);
   const auto normalized = std::string(address.host) + address.target;
+#if defined(QINGHE_ENTERPRISE)
+  if (enterprise::IsBlockedPublicServerHost(normalized.c_str())) return -1;
+#endif
   if (StoreValues({{"signal_server_host", normalized}}) != 0) return -1;
   signal_server_host_ = normalized;
   return 0;
@@ -1000,6 +1144,9 @@ int ConfigCenter::SetServerEndpoint(const std::string& host, int port) {
   if (address.port) port = address.port;
   if (port < 1 || port > 65535) return -1;
   const auto normalized = std::string(address.host) + address.target;
+#if defined(QINGHE_ENTERPRISE)
+  if (enterprise::IsBlockedPublicServerHost(normalized.c_str())) return -1;
+#endif
   if (StoreValues({{"signal_server_host", normalized},
                    {"signal_server_port", std::to_string(port)}}) != 0) return -1;
   signal_server_host_ = normalized;
@@ -1014,6 +1161,9 @@ int ConfigCenter::SetServerPort(int port) {
 }
 
 int ConfigCenter::SetSelfHosted(bool enabled) {
+#if defined(QINGHE_ENTERPRISE)
+  if (!enabled) return -1;
+#endif
   if (enabled && (signal_server_host_.empty() || signal_server_port_ < 1 || signal_server_port_ > 65535)) return -1;
   if (StoreValues({{"enable_self_hosted", enabled ? "true" : "false"}}) != 0) return -1;
   enable_self_hosted_ = enabled;
@@ -1028,8 +1178,13 @@ bool LegacyAutostartEnabled(const CSimpleIniA& ini) {
 }
 
 bool MigrateLoginEntry(bool restore_missing) {
+#if defined(__linux__) && !defined(__OHOS__)
+  platform::AutostartEntry entry;
+  return entry.Read("CrossDesk") && entry.Migrate("CrossDesk", restore_missing);
+#else
   return platform::MigrateLegacyAutostart("CrossDesk") &&
          (!restore_missing || IsAutostartEnabled("CrossDesk") || EnableAutostart("CrossDesk"));
+#endif
 }
 }  // namespace
 
@@ -1086,12 +1241,24 @@ int ConfigCenter::SetAutostart(bool enabled) {
   std::string error;
   return SetAutostart(enabled, error);
 #else
-  const bool previous = IsAutostartEnabled("CrossDesk");
   const auto configure = [](bool value) {
     return value ? EnableAutostart("CrossDesk") : DisableAutostart("CrossDesk");
   };
+#if defined(__linux__) && !defined(__OHOS__)
+  platform::AutostartEntry entry;
+  if (!entry.Read("CrossDesk")) return -1;
+  const bool previous = entry.Enabled();
+  const auto restore = [&] { return entry.Restore("CrossDesk"); };
+  const auto migrate = [&] { return entry.Migrate("CrossDesk"); };
+#else
+  const bool previous = IsAutostartEnabled("CrossDesk");
+  const auto restore = [&] { return configure(previous); };
+#ifdef __APPLE__
+  const auto migrate = [] { return platform::MigrateLegacyAutostart("CrossDesk"); };
+#endif
+#endif
 #if defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
-  if (enabled && previous && !platform::MigrateLegacyAutostart("CrossDesk")) {
+  if (enabled && previous && !migrate()) {
     LOG_ERROR("Failed to migrate the existing autostart entry");
     return -1;
   }
@@ -1102,10 +1269,19 @@ int ConfigCenter::SetAutostart(bool enabled) {
   }
   if (StoreValues({{"enable_autostart", enabled ? "true" : "false"},
                    {"autostart_tray_migrated", "true"}}) != 0) {
-    if (enabled != previous && !configure(previous))
+    if (enabled != previous && !restore())
       LOG_ERROR("Cannot restore autostart");
     return -1;
   }
+#if defined(__linux__) && !defined(__OHOS__)
+  if (enabled != previous && !platform::SetX11LoginAutostart(enabled)) {
+    LOG_ERROR("Could not configure X11 login access");
+    if (!restore() ||
+        StoreValues({{"enable_autostart", previous ? "true" : "false"}}) != 0)
+      LOG_ERROR("Cannot restore autostart after login service setup failed");
+    return -1;
+  }
+#endif
   enable_autostart_ = enabled;
   return 0;
 #endif
@@ -1154,6 +1330,19 @@ int ConfigCenter::SetPrivacyScreen(bool enable_privacy_screen) {
   return 0;
 }
 
+int ConfigCenter::SetPrivacyOnRemoteControl(bool enabled) {
+  if (privacy_on_remote_control_.load() == enabled) return 0;
+  if (StoreValues({{"privacy_on_remote_control", enabled ? "true" : "false"}}) != 0)
+    return -1;
+  privacy_on_remote_control_.store(enabled);
+  LOG_INFO("Privacy screen default on remote control: {}", enabled);
+  return 0;
+}
+
+bool ConfigCenter::IsPrivacyOnRemoteControl() const {
+  return privacy_on_remote_control_.load();
+}
+
 int ConfigCenter::SetPrivacyLocalUnlock(bool allowed) {
   if (privacy_local_unlock_allowed_.load() == allowed) return 0;
   if (StoreValues({{"privacy_local_unlock_allowed", allowed ? "true" : "false"}}) != 0)
@@ -1182,7 +1371,7 @@ int ConfigCenter::SetMacosImmersiveFullscreen(bool enabled) {
 }
 #endif
 
-#if defined(_WIN32) || defined(__APPLE__)
+#if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
 int ConfigCenter::SetPrivacyScreenMode(PrivacyScreenMode mode) {
   if (GetPrivacyScreenMode() == mode) return 0;
   if (!IsPrivacyScreenModeSupported(mode)) return -1;
@@ -1200,6 +1389,14 @@ int ConfigCenter::SetTrustedDevicesOnly(bool enabled) {
   return 0;
 }
 bool ConfigCenter::IsTrustedDevicesOnly() const { return trusted_devices_only_.load(); }
+
+int ConfigCenter::SetAutoSwitchMicrophoneInput(bool enabled) {
+  if (AutoSwitchMicrophoneInput() == enabled) return 0;
+  if (StoreValues({{"auto_switch_microphone_input", enabled ? "true" : "false"}}) != 0)
+    return -1;
+  auto_switch_microphone_input_.store(enabled);
+  return 0;
+}
 
 int ConfigCenter::SetMuteLocalAudio(bool enabled) {
   if (mute_local_audio_.load() == enabled) return 0;
@@ -1260,13 +1457,6 @@ bool ConfigCenter::IsPauseVideoWhenMinimized() const {
   return pause_video_when_minimized_.load();
 }
 
-int ConfigCenter::SetUseRemoteCursor(bool enabled) {
-  if (UseRemoteCursor() == enabled) return 0;
-  if (StoreValues({{"use_remote_cursor", enabled ? "true" : "false"}}) != 0) return -1;
-  use_remote_cursor_.store(enabled);
-  return 0;
-}
-
 int ConfigCenter::SetClipboardSyncEnabled(bool enabled) {
   if (IsClipboardSyncEnabled() == enabled) return 0;
   if (StoreValues({{"clipboard_sync_enabled", enabled ? "true" : "false"}}) != 0) return -1;
@@ -1313,6 +1503,26 @@ int ConfigCenter::SetSwapMacosCtrlCmd(bool enabled) {
     return -1;
   }
   swap_macos_ctrl_cmd_.store(enabled);
+  return 0;
+}
+
+int ConfigCenter::SetLocalShortcuts(const shortcuts::Settings& settings) {
+  if (local_shortcuts_ == settings) return 0;
+  const auto& values = settings.bindings;
+  for (int i = 0; i < shortcuts::Count; ++i)
+    if (!shortcuts::Valid(static_cast<shortcuts::Action>(i), values[i])) return -1;
+  if (shortcuts::Conflict(settings.Active()) ||
+      StoreValues({{"shortcut_fullscreen", std::to_string(values[shortcuts::Fullscreen])},
+                   {"shortcut_exit_game", std::to_string(values[shortcuts::ExitGame])},
+                   {"shortcut_release_gallery", std::to_string(values[shortcuts::ReleaseGallery])},
+                   {"shortcut_previous_tab", std::to_string(values[shortcuts::PreviousTab])},
+                   {"shortcut_next_tab", std::to_string(values[shortcuts::NextTab])},
+                   {"shortcut_toggle_window", std::to_string(values[shortcuts::ToggleWindow])},
+                   {"shortcut_privacy_unlock", std::to_string(values[shortcuts::PrivacyUnlock])},
+                   {"shortcut_cycle_cursor", std::to_string(values[shortcuts::CycleCursor])},
+                   {"shortcut_disabled_mask", std::to_string(settings.disabled.to_ulong())}}) != 0)
+    return -1;
+  local_shortcuts_ = settings;
   return 0;
 }
 
@@ -1519,6 +1729,14 @@ bool ConfigCenter::IsPortableServicePromptSuppressed() const {
 
 std::string ConfigCenter::GetLastPresentedRelease() const {
   return last_presented_release_;
+}
+
+int ConfigCenter::SetConfirmFileTransferClose(bool enabled) {
+  if (confirm_file_transfer_close_ == enabled) return 0;
+  if (StoreValues({{"confirm_file_transfer_close", enabled ? "true" : "false"}}) != 0)
+    return -1;
+  confirm_file_transfer_close_ = enabled;
+  return 0;
 }
 
 int ConfigCenter::SetFileTransferSavePath(const std::string& path) {

@@ -134,6 +134,21 @@ int main() {
   };
   settle();
   const float top = stream->get_video_area_top();
+  // A transparent, square Qinghe mark shows both the blue orbit and green leaf
+  // on the white plate. Cropping it with the previous icon bounds loses these.
+  int blue = 0, green = 0, white = 0;
+  for (int y = 5; y < 33; ++y) {
+    for (int x = 5; x < 33; ++x) {
+      const auto p = adapter.pixels[(int(top) + y) * 1280 + x];
+      blue += p.b > p.r + 55 && p.b > p.g + 15;
+      green += p.g > p.r + 15 && p.g > p.b + 20;
+      white += p.r > 245 && p.g > 245 && p.b > 245;
+    }
+  }
+  if (blue < 60 || green < 5 || white < 250) {
+    std::cerr << "Missing Qinghe logo or white plate: " << blue << '/' << green << '/' << white << '\n';
+    return 1;
+  }
   // The initial control is only the logo. Wait for the toolbar reveal before
   // clicking network status, just as a user does in a new session.
   const slint::LogicalPosition logo({19, top + 19});
@@ -141,6 +156,45 @@ int main() {
   stream->window().dispatch_pointer_press_event(logo, slint::PointerEventButton::Left);
   stream->window().dispatch_pointer_release_event(logo, slint::PointerEventButton::Left);
   settle(20);
+  auto displays = std::make_shared<slint::VectorModel<slint::SharedString>>();
+  stream->set_displays(displays);
+  const auto click = [&](float x, float y, auto button) {
+    const slint::LogicalPosition point({x, stream->get_video_area_top() + y});
+    stream->window().dispatch_pointer_move_event(point);
+    stream->window().dispatch_pointer_press_event(point, button);
+    stream->window().dispatch_pointer_release_event(point, button);
+    settle(2);
+  };
+  constexpr auto left = slint::PointerEventButton::Left;
+  constexpr auto right = slint::PointerEventButton::Right;
+  std::vector<int> switched, opened;
+  int remote_edges = 0;
+  stream->on_pointer_input([&](auto, auto kind, float, float) {
+    if (kind == slint::PointerEventKind::Down || kind == slint::PointerEventKind::Up) ++remote_edges;
+  });
+  stream->on_switch_display([&](int index) { switched.push_back(index); });
+  stream->on_open_display_window([&](int index) { opened.push_back(index); });
+  std::vector<std::string> shortcuts;
+  stream->on_send_shortcut([&](slint::SharedString name) { shortcuts.emplace_back(name); });
+  stream->set_shortcuts_visible(true);
+  click(58, 19, left);
+  click(84, 69, left);
+  if (!shortcuts.empty() || !stream->get_local_input_active()) {
+    std::cerr << "Secure attention must stay disabled without the service\n";
+    return 1;
+  }
+  click(84, 129, left);
+  click(58, 19, left);
+  click(84, 159, left);
+  stream->set_secure_attention_available(true);
+  click(58, 19, left);
+  click(84, 69, left);
+  if (shortcuts != std::vector<std::string>{"Ctrl+Shift+Esc", "Win+D", "Ctrl+Alt+Del"} ||
+      stream->get_local_input_active() || remote_edges) {
+    std::cerr << "System shortcut rows must dispatch locally in menu order\n";
+    return 1;
+  }
+  stream->set_shortcuts_visible(false);
   for (bool dock_right : {false, true}) {
     if (dock_right) {
       stream->invoke_begin_control_drag(5, 20);
@@ -148,6 +202,95 @@ int main() {
       stream->invoke_end_control_drag();
       settle();
     }
+    for (int count : {1, 2}) {
+      displays->set_vector(count == 1 ? std::vector<slint::SharedString>{"DISPLAY1"}
+                                      : std::vector<slint::SharedString>{"DISPLAY1", "DISPLAY2"});
+      settle(3);
+      const int width = 344 + (count == 2 ? 32 : 0);
+      const int edge = dock_right ? 1280 - width : width;
+      const int inward = dock_right ? 1 : -1;
+      if (!stream->invoke_is_local_control_area(edge + inward, 19) ||
+          stream->invoke_is_local_control_area(edge - inward, 19)) {
+        std::cerr << "Wrong toolbar width for " << count << " displays, right=" << dock_right << '\n';
+        return 1;
+      }
+    }
+    const float display_x = dock_right ? 1280 - 376 + 182 : 218;
+    click(display_x, 19, left);
+    if (switched != std::vector<int>{1} || stream->get_local_input_active()) {
+      std::cerr << "Dual display must switch directly on either dock\n";
+      return 1;
+    }
+    stream->set_display_switching(true);
+    click(display_x, 19, left);
+    stream->set_selected_display(1);
+    stream->set_display_switching(false);
+    settle(2);
+    click(display_x, 19, right);
+    const float menu_x = dock_right ? 1280 - 288 - 4 : 203;
+    if (!stream->get_display_menu_open() || !stream->get_local_input_active() ||
+        !stream->invoke_is_local_control_area(menu_x + 30, 100) ||
+        stream->invoke_is_local_control_area(menu_x + 30, 130)) {
+      std::cerr << "Right click must open a local display menu\n";
+      return 1;
+    }
+    click(menu_x + 42, 100, left);
+    if (stream->get_local_input_active() || switched.size() != 1) {
+      std::cerr << "Current display must dismiss without resending\n";
+      return 1;
+    }
+    stream->set_display_windows_supported(true);
+    click(display_x, 19, right);
+    click(menu_x + 264, 68, left);
+    if (opened != std::vector<int>{0} || switched.size() != 1 || stream->get_local_input_active()) {
+      std::cerr << "Separate display window button must have an independent hit area\n";
+      return 1;
+    }
+    displays->set_vector({"DISPLAY1", "DISPLAY2", "DISPLAY3"});
+    stream->set_fullscreen_enabled(true);
+    settle(3);
+    const float full_x = display_x - (dock_right ? 32 : 0);
+    click(full_x, 19, left);
+    if (!stream->get_display_menu_open() || stream->get_video_area_top() != 0) return 1;
+    stream->window().dispatch_key_press_event(slint::platform::key_codes::Escape);
+    stream->window().dispatch_key_release_event(slint::platform::key_codes::Escape);
+    settle(2);
+    if (stream->get_local_input_active()) {
+      std::cerr << "Escape must close the display menu\n";
+      return 1;
+    }
+    click(full_x, 19, left);
+    click(menu_x + 48, 132, left);
+    if (switched != std::vector<int>{1, 2} || remote_edges || stream->get_local_input_active()) {
+      std::cerr << "Fullscreen selection must stay local and choose the third display\n";
+      return 1;
+    }
+    if (!dock_right) {
+      displays->set_vector(std::vector<slint::SharedString>(32, "Display"));
+      settle(2);
+      click(full_x, 19, left);
+      stream->window().dispatch_pointer_scroll_event(slint::LogicalPosition({menu_x + 48, 132}), 0, -320);
+      settle(12);
+      click(menu_x + 48, 132, left);
+      if (switched.size() != 3 || switched.back() <= 2 || remote_edges) {
+        std::cerr << "Long display lists must scroll locally\n";
+        return 1;
+      }
+      click(full_x, 19, right);
+      displays->set_vector({"DISPLAY1"});
+      settle(3);
+      if (stream->get_local_input_active()) {
+        std::cerr << "Unplugging displays must dismiss the menu\n";
+        return 1;
+      }
+    }
+    stream->set_fullscreen_enabled(false);
+    stream->set_selected_display(0);
+    stream->set_display_windows_supported(false);
+    displays->set_vector({"DISPLAY1"});
+    switched.clear();
+    opened.clear();
+    settle(3);
     // With privacy visible, the toolbar is 344 px.
     // Its logo moves to the trailing edge when docked on the right.
     const int control_x = dock_right ? int(stream->get_video_area_width()) - 344 : 0;

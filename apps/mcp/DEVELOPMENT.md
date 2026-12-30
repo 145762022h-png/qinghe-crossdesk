@@ -33,7 +33,7 @@ npm run build
 例如，macOS arm64 Release 构建后可先检查：
 
 ```sh
-/absolute/path/crossdesk/build/macosx/arm64/release/crossdesk-cli doctor --json
+node dist/main.js doctor --json --stdio --native-binary /absolute/path/crossdesk/build/macosx/arm64/release/crossdesk-cli
 ```
 
 Windows、Linux、x64 或 Debug 构建使用自己的实际产物路径。`--native-binary` 必须指向可执行文件，不接受 shell 命令；也可用 `CROSSDESK_NATIVE_BINARY` 指定。原生程序需要提供 MCP 所需的 automation、terminal、video 协议；仅能运行交互式 CLI 不代表版本兼容。
@@ -91,46 +91,24 @@ dsh plugin --profile desktop add /absolute/path/crossdesk/apps/mcp
 
 DSH 源码位于 `integrations/deepseek-harness/src/`：`plugin.js` 管理原生检查和 MCP 生命周期，`host.js` 交接工具结果，`client.js` 打开对应对话的侧栏。构建入口生成 `dist/harness.js` 和 `dist/harness-client.js`，包根目录的 `cordis.patch.yml` 注册 `crossdesk` 组件。宿主提供 MCP Client，复用其工具权限、命名空间保留、图像处理和连接清理行为。
 
-DSH 0.2.2-rc.1 起的 0.2 系列和 0.3.0-rc.1 起的 0.3 系列共用 `Config` 和 `apply` 接口。插件激活时优先从 `ctx.get("pluginPackages").resolution` 中查找宿主安装的 MCP Client，按声明该依赖的清单解析入口。宿主未提供此映射时，插件按常规 Node.js 规则解析 peer。两个 DSH 相关 peer 都保留为可选依赖，独立 stdio 安装无需下载 Harness。
+DSH 0.2.2-rc.1 起的 0.2 系列、0.3.0-rc.1 起的 0.3 系列与 0.4.0-alpha.1（0.4.0 预发布及正式版）共用 `Config` 和 `apply` 接口。插件激活时优先从 `ctx.get("pluginPackages").resolution` 中查找宿主安装的 MCP Client，按声明该依赖的清单解析入口。宿主未提供此映射时，插件按常规 Node.js 规则解析 peer。两个 DSH 相关 peer 都保留为可选依赖，独立 stdio 安装无需下载 Harness。
 
 ## 通用包与原生依赖
 
-平台包下载与安装见 [安装指南](README.md#install-package)。如果使用不内含原生程序的通用包，例如 `chunkdash-crossdesk-mcp-0.2.0.tgz`，在固定目录安装。可在 [Build MCP 工作流](https://github.com/kunkundi/crossdesk/actions/workflows/build-mcp.yml) 的成功运行中查找 `mcp-package` 产物；Actions 下载件是外层 ZIP，先解压，再将其中的 `.tgz` 交给 npm；不要把 ZIP 直接交给 npm。没有可用安装包时，使用 [源码构建](#从源码运行)。
-
-macOS / Linux：
+优先在独立的固定目录执行 `npm install @chunkdash/crossdesk-mcp`，保留可选依赖。通用包通过 `optionalDependencies` 精确锁定五个平台的原生版本，npm 会为本机选择对应的包。也可以安装 [Build MCP 工作流](https://github.com/kunkundi/crossdesk/actions/workflows/build-mcp.yml) 的 `mcp-package` 产物。解压 ZIP 后把其中的 `.tgz` 交给 npm。需要预装原生程序的 DSH 或离线环境见[平台安装包](README.md#install-package)。
 
 ```sh
-mkdir -p "$HOME/crossdesk-mcp"
-cd "$HOME/crossdesk-mcp"
-npm init -y
-npm install /absolute/path/chunkdash-crossdesk-mcp-0.2.0.tgz
-node node_modules/@chunkdash/crossdesk-mcp/dist/main.js --help
+npm exec --offline -- crossdesk-mcp doctor --json --stdio
 ```
 
-Windows PowerShell：
+`doctor` 检查配置目录写入、配置格式、系统凭据库和原生程序。`--json` 保留原生自检输出到 `native.doctor`，其中 `version` 为报告格式版本，`cli_version` 为原生软件版本。旧版程序未报告软件版本时，`native.native_version` 采用已校验的平台包版本。`--stdio` 额外使用临时空配置启动本机服务，验证初始化和工具列表。系统凭据库不可用会显示警告，其他必需检查失败时退出码为 1。
 
-```powershell
-New-Item -ItemType Directory -Force "$env:USERPROFILE/crossdesk-mcp"
-Set-Location "$env:USERPROFILE/crossdesk-mcp"
-npm init -y
-npm install "C:/Downloads/chunkdash-crossdesk-mcp-0.2.0.tgz"
-node node_modules/@chunkdash/crossdesk-mcp/dist/main.js --help
-```
-
-安装包已经包含页面和 DSH 插件构建产物，无需再执行 `npm run build`。从 CLI 构建工作流取得的 `crossdesk-mcp-<平台>` 产物还内含对应平台的原生 CLI，安装这类包无需另装 CLI；以下补充步骤只针对不带原生程序的通用 `mcp-package`。安装通用包时保留 optional dependencies：包会尝试安装固定版本的平台原生依赖，支持 macOS arm64/x64、glibc Linux arm64/x64 和 Windows x64。MCP 和原生包使用相同版本，以下示例为 0.2.0；如果对应原生包尚未发布或下载失败，需要在**同一安装目录**安装维护者提供的对应平台包，例如 macOS arm64：
-
-```sh
-npm install /absolute/path/chunkdash-crossdesk-cli-darwin-arm64-0.2.0.tgz
-```
-
-也可在下文宿主配置中添加 `--native-binary`，指向已经构建好的兼容 `crossdesk-cli` 可执行文件（Windows 为 `.exe`）。全局安装 CLI 不会被 MCP 自动发现：未指定路径时先使用包内对应平台的原生程序，否则解析固定版本的平台依赖，不搜索 PATH。`--help` 仅验证 Node 入口；普通 stdio 服务在连接时检查原生协议，DSH 合并插件则在启动时提前检查。
-
-如果使用 npm 仓库，先确认所需版本已发布，再将上述安装命令替换为 `npm install @chunkdash/crossdesk-mcp@<已发布版本>`；仓库里的版本号不代表 npm 上已有该包。
+`serve --stdio` 在接收请求前执行原生自检，错误和修复命令只写到 stderr。默认先查找包内原生程序，再解析固定版本的 npm 依赖，不搜索 PATH。若下载失败，在原安装目录执行提示中对应版本的 `npm install` 命令。源码构建可用 `--native-binary` 或 `CROSSDESK_NATIVE_BINARY` 指定兼容的可执行文件。`--ignore-scripts` 不会跳过启动检查。`--verbose` 可为内部异常显示调用位置。
 
 ## 用户连接流程
 
 1. 对 Agent 说“打开 CrossDesk”。`crossdesk_open` 创建 `view_id`，返回面板选择和等待用户状态。
-2. 在面板选择已保存设备，或输入 9 位设备 ID；密码填写在面板里。可选择仅查看或允许 Agent 控制。
+2. 在面板选择已保存设备，或选择设备 ID 或 IP 直连并输入对应密码。可选择仅查看或允许 Agent 控制。
 3. “保存设备”“记住密码”“允许以后自动连接”分别控制设备簿、系统凭据库、持久权限。后两项要求保存设备，默认均关闭。保存密码不自动授予控制权限。
 4. 有待执行的远程任务时，Agent 在打开面板后立即调用 `crossdesk_get_session({view_id, wait_ms: 25000})` 等待连接。连接就绪后，工具直接返回会话 ID 和权限状态，Agent 继续任务；用户无需回到对话发送连接确认，也无需点击继续按钮。浏览器和 Apps 面板使用同一流程。
 5. Agent 获取独立截图，用截图的 `observation_id` 和图像坐标提交动作。面板预览不消耗模型截图序列。
@@ -264,7 +242,9 @@ crossdesk-mcp setup
 }
 ```
 
-授权范围和可用凭据缺一不可。模型不能提供任意 `device_id` 绕过面板确认；模型侧 `crossdesk_connect` 仅接受已授权设备别名。不要把密码发给 Agent，也不要把包含密码的命令行写进宿主配置。
+没有 `transport` 的旧设备按 ID 模式读取，凭据库账号保持不变。直连设备使用 `"transport": "lan"` 和 `"endpoint": "192.168.1.50:52888"`，省略 `device_id`、`server` 和 `port`。面板使用原生 `parse_endpoint` 的结果保存地址，同一地址共用连接锁。域名设备还需保存 `expected_key`，其值为已确认会话的 64 位小写十六进制公钥指纹。建议在面板完成首次授权。
+
+授权范围和可用凭据缺一不可。模型不能提供任意 `device_id` 或 `endpoint` 绕过面板确认；模型侧 `crossdesk_connect` 仅接受已授权设备别名。不要把密码发给 Agent，也不要把包含密码的命令行写进宿主配置。
 
 Apps 依赖宿主遵守 app-only 工具可见性和 `_meta` 的模型不可见约定；服务另检查每个视图的随机 UI 能力令牌和 generation。app-only 标记本身不是可信身份凭据。能够读取同用户进程/文件或执行任意本机代码的 Agent 不受此边界隔离。
 
@@ -295,7 +275,7 @@ Apps 依赖宿主遵守 app-only 工具可见性和 `_meta` 的模型不可见�
 | `crossdesk_desktop_action` | 激活窗口、按下/聚焦元素、设置值、启动应用或打开 HTTP(S) 地址 |
 | `crossdesk_wait_ui` | 按文本和角色等待窗口或可访问性元素出现、消失 |
 | `crossdesk_audio` | 开关远端桌面音频接收，默认关闭 |
-| `crossdesk_audio_capture` | 采集 100–10000 毫秒远端音频，返回单声道 48 kHz WAV 音频内容块 |
+| `crossdesk_audio_capture` | 采集 100–10000 毫秒远端音频，返回双声道 48 kHz WAV 音频内容块 |
 | `crossdesk_clipboard_get` | 读取远端文本剪贴板，需要已授权控制会话 |
 | `crossdesk_clipboard_set` | 写入或清空远端文本剪贴板 |
 | `crossdesk_files_list` | 分页浏览远端目录或文件系统根目录 |
@@ -435,7 +415,7 @@ Agent 在人工接管期间仍可观察画面，键鼠、显示设置和其他�
 
 `crossdesk_audio` 开关远端桌面音频接收，默认关闭。面板的“播放声音”按钮同时启用接收和本地播放，音量在本面板调节。播放使用已授权的视频 WebSocket 通道，PCM 队列与浏览器播放时延均设有上限，拥塞时丢弃过时音频。浏览器首次播放需要用户点击按钮。
 
-`crossdesk_audio_capture` 采集接下来 100 至 10000 毫秒的音频，通过 MCP 音频内容块返回单声道 48 kHz WAV。采集期间临时开启接收，结束或取消后恢复之前的设置，未收到足够音频时返回 `AUDIO_UNAVAILABLE`。系统需允许被控端捕获桌面声音。自动恢复连接会恢复用户选择的音频接收设置。
+`crossdesk_audio_capture` 采集接下来 100 至 10000 毫秒的音频，通过 MCP 音频内容块返回双声道 48 kHz WAV。采集期间临时开启接收，结束或取消后恢复之前的设置，未收到足够音频时返回 `AUDIO_UNAVAILABLE`。系统需允许被控端捕获桌面声音。自动恢复连接会恢复用户选择的音频接收设置。
 
 ### 窗口、应用与可访问性元素
 
@@ -457,6 +437,10 @@ macOS 使用 AX，需要系统辅助功能权限。Windows 使用 UI Automation�
 | `minirtc` | MiniRTC 解码 → 紧凑 NV12 原始帧 → 浏览器 VideoFrame / canvas；浏览器不再解码 H.264 |
 
 `video.decoder` 默认 `auto`：优先使用可用硬件解码器，不支持时使用软件。`software` 禁用本程序的硬件选择与硬件回退。浏览器路径使用 WebCodecs 的 `prefer-hardware` / `prefer-software`；这些值是浏览器 API 的偏好，浏览器可以忽略，不能据此宣称已确认物理硬件或软件后端。原生路径由 MiniRTC 的解码器工厂选择，本机 macOS 使用 VideoToolbox 或 OpenH264；其他平台使用 MiniRTC 已支持的后端。状态中的 `native_video_decoder` 返回 MiniRTC 报告的后端名称（统计可用前为空），不代表浏览器后端。
+
+浏览器面板订阅视频后，若 10 秒内没有绘制首帧，会保留远端会话，分别等待至少 1 秒和 2 秒后重新订阅，最多重试两次。`browser` 路径下的 `auto` 在重试时先请求 `prefer-software`，浏览器不支持该配置或解码报错时再尝试 `prefer-hardware`。手动重新加载画面或切换会话、显示器代际后，重新按原配置启动。显式选择的 `software` 和 `minirtc` 路径的解码设置保持不变。
+
+在浏览器控制台启用调试级别日志，筛选 `CrossDesk first frame` 可查看每次订阅首次绘制或超时的记录。`attempt` 从 1 开始，`preference` 表示浏览器解码偏好。`keyframeMs`、`decoderOutputMs`、`drawMs` 分别记录从开始连接视频 WebSocket 到收到可用关键帧、WebCodecs 首次输出、画布首次绘制的毫秒数。未到达或不适用的阶段显示 `null`，例如 NV12 路径只记录绘制耗时。
 
 在 `~/.config/crossdesk/mcp/devices.json` 的根对象中加入：
 
@@ -517,6 +501,8 @@ rm -rf "$native_package_dir"
 | 操作 | 结果 |
 | --- | --- |
 | 普通提交或 PR | `MCP package` 编译并上传 `mcp-package`，不发布 npm |
+| 推送主版本标签 `v1.7.12` | 客户端发布成功后，自动依次发布 CLI 和 MCP 到 `latest` |
+| 推送热修订标签 `v1.7.12-1` | 自动依次发布 CLI 和 MCP 的 `1.7.12-1` 到 `next` |
 | Actions → Publish MCP to npm → Run workflow，保持 `dry_run` 勾选 | 构建并检查发布包，不使用 npm 发布凭据，不要求 GitHub `npm` environment 审批 |
 | 推送 `mcp-v1.7.12` | 校验共同源码版本为 `1.7.12`，构建、检查原生依赖并发布到 `latest` |
 | 推送 `mcp-v1.8.0-rc.1` | 校验共同源码版本为 `1.8.0-rc.1`，发布到 `next` |
@@ -536,7 +522,7 @@ MCP 标签不触发独立的桌面、CLI 或重复 MCP 构建。手动运行入�
 | Environment name | `npm` |
 | Allowed actions | 勾选 **Allow npm publish** |
 
-工作流使用 GitHub-hosted runner、Node.js 24、npm 12.2.1 和 OIDC，无需设置 `NPM_TOKEN`。只有实际发布 job 获得 `id-token: write`，上传时附带 provenance。配置字段需与工作流完全一致，详见 [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/)。
+发布 job 使用 GitHub-hosted runner、Node.js 24、npm 12.2.1 和 OIDC，无需设置 `NPM_TOKEN`。只有实际发布 job 获得 `id-token: write`，上传时附带 provenance。配置字段需与工作流完全一致，详见 [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/)。
 
 GitHub 仓库的 **Settings → Environments → npm** 若已限制只允许 `cli-v*`，需同时允许 `mcp-v*`。预演不进入该环境；真实发布会遵循已有的环境审批规则。MCP 与 CLI 的 npm 信任配置分别对应 `release-mcp.yml` 和 `release-cli.yml`，不能互换。
 
@@ -550,13 +536,16 @@ GitHub 仓库的 **Settings → Environments → npm** 若已限制只允许 `cl
    ```
 
 2. 提交并推送改动，再运行一次 MCP 发布工作流的 `dry_run`。版本脚本同时同步 CLI 构建配置、MCP 锁文件和 DSH 集成元数据，详见[组件版本管理](../../docs/VERSIONING.md)。预演检查 tarball 的名称、版本、SHA-512、可执行入口、页面、DSH bundle 和固定版本的原生依赖声明；它不检查 npm 发布权限或注册表中的原生包是否已经可用。
-3. 按 [CLI 发布指南](../cli/docs/npm-distribution.md#ci-与发布)从该提交推送 `cli-v1.7.12`，先发布五个平台原生包和 CLI 入口。确认 [`platforms.json`](../cli/npm/platforms.json) 中五个原生包的 `1.7.12` 均可查询后再发布 MCP。即使只改动 MCP，也需要发布同版本 CLI；已发布版本不能用不同内容覆盖。
-4. 确认 MCP 的 npm 信任配置可用后，从同一提交创建并推送 MCP 标签：
+3. 确认 CLI 和 MCP 的 npm 信任配置可用后，推送主版本标签。客户端发布成功后，`Build and Release` 在同一提交上创建 `cli-v1.7.12` 和 `mcp-v1.7.12`，等五个平台原生包和 CLI 入口发布并验证成功后再启动 MCP 发布。
 
    ```sh
-   git tag mcp-v1.7.12
-   git push origin mcp-v1.7.12
+   git tag v1.7.12
+   git push origin v1.7.12
    ```
+
+单独发布工具版本时，按 [CLI 发布指南](../cli/docs/npm-distribution.md#ci-与发布) 先推送 `cli-v<版本>`，确认 CLI 发布成功后再从同一提交推送 `mcp-v<版本>`。
+
+正式发布前，五个平台各自在全新目录安装本次构建的通用 `.tgz`，从 npm 解析同版本的原生依赖，再运行 `crossdesk-mcp doctor --json --stdio`。这样可以在通用包上传前验证实际安装、原生协议、`initialize` 和 `tools/list`。任一平台失败都会阻止发布。预演只验证本地构建和包内容，允许原生包尚未发布。
 
 真实发布前会检查五个平台原生包的确切版本、平台字段和分发信息；任何一个缺失，或注册表返回权限／网络错误，都会停止发布。原生版本不依赖其 `latest` 或 `next` 标签，只需 MCP 引用的确切版本可用。`crossdesk-mcp-<平台>` 安装包会被拒绝；npm 只发布 `mcp-package` 中的通用包。
 
@@ -564,17 +553,19 @@ GitHub 仓库的 **Settings → Environments → npm** 若已限制只允许 `cl
 
 发布 job 只下载当前工作流的 `mcp-package` artifact。上传后每 15 秒检查版本、SHA-512 和目标 dist-tag，最多等待 15 分钟；npm 尚在处理时不会重复上传。成功后 Actions Summary 显示发布版本、原生依赖版本和 tarball 校验值。
 
-发布失败后优先 **Re-run failed jobs**，复用原 artifact。同版本、同校验值且 dist-tag 匹配的已发布包会跳过上传；同版本内容不同、dist-tag 已指向更新版本、已有版本的 dist-tag 不匹配或注册表仅有 `0.0.0-stage` 占位版本时，工作流会停止并给出原因。等待处理完成或修复依赖／权限后再重跑，不要为恢复上传而重跑全部构建或覆盖已有版本。本工作流不自动修改已有版本的 dist-tag。
+主版本自动发布失败时，在 `Build and Release` 的任务摘要中查看对应发布记录。修复原因后选择 **Re-run failed jobs**，流程会跳过已成功的 CLI 发布，复用原 artifact 重试失败的任务。单独发布工具时在对应发布工作流中重试。
 
-发布成功后在工程外验证，避免 `npx` 匹配到源码目录中的同名包。以下以 `1.7.12` 为例。
+同版本、同校验值且 dist-tag 匹配的已发布包会跳过上传。同版本内容不同、dist-tag 已指向更新版本、已有版本的 dist-tag 不匹配或注册表仅有 `0.0.0-stage` 占位版本时，工作流会停止并给出原因。等待处理完成或修复依赖／权限后再重跑，不要为恢复上传而重跑全部构建或覆盖已有版本。本工作流不自动修改已有版本的 dist-tag。
+
+发布成功后在工程外验证，避免 `npx` 匹配到源码目录中的同名包。把以下版本号换成刚发布的版本。
 
 ```sh
 cd "$(mktemp -d)"
-npm view @chunkdash/crossdesk-mcp@1.7.12 version optionalDependencies --registry=https://registry.npmjs.org/
-npx --yes --registry=https://registry.npmjs.org/ @chunkdash/crossdesk-mcp@1.7.12 --help
+npm view @chunkdash/crossdesk-mcp@1.7.14 version optionalDependencies --registry=https://registry.npmjs.org/
+npx --yes --registry=https://registry.npmjs.org/ @chunkdash/crossdesk-mcp@1.7.14 doctor --json --stdio
 ```
 
-`--help` 仅验证命令入口；完整验收还需按[用户指南](README.md)在 Codex 或 DSH 中连接已授权设备。
+完整验收还需按[用户指南](README.md)在 Codex 或 DSH 中连接已授权设备。
 
 ## 本地审阅验证（2026-11-03）
 

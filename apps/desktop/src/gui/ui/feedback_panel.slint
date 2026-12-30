@@ -15,7 +15,7 @@ export global FeedbackStrings {
     in-out property <string> github: "Give feedback on GitHub";
     in-out property <string> github-hint: "Report a problem or suggest an improvement.";
     in-out property <string> export: "Export diagnostic logs";
-    in-out property <string> export-hint: "Save CrossDesk and MiniRTC logs with basic version information as a ZIP file.";
+    in-out property <string> export-hint: "Save 清禾远控 and MiniRTC logs with basic version information as a ZIP file.";
     in-out property <string> exporting: "Exporting…";
     in-out property <string> attachment-hint: "Attach the exported ZIP log archive to your GitHub issue to help us investigate.";
     in-out property <string> close: "Close";
@@ -44,14 +44,6 @@ export component FeedbackPanel inherits SettingsDialog {
             width: parent.width; height: self.preferred-height;
             padding: 0px; padding-right: 22px; spacing: 16px;
             AboutNavigationGroup {
-                AboutNavigationRow {
-                    grouped: true;
-                    title: FeedbackStrings.github;
-                    subtitle: FeedbackStrings.github-hint;
-                    external: true;
-                    clicked => { root.open-github(); }
-                }
-                AboutRowSeparator { }
                 AboutNavigationRow {
                     grouped: true;
                     title: root.exporting ? FeedbackStrings.exporting : FeedbackStrings.export;

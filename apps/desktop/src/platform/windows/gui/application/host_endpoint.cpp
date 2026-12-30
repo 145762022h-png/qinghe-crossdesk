@@ -49,7 +49,7 @@ void GuiRuntime::RetireEndpointPeer(const std::string& id, bool aborted) {
   // the next generation. Late callbacks still reference this closed gate.
   events->Deactivate();
   if (events->endpoint_started_) {
-    events->ProcessConnectionStatus(MiniRtcConnectionClosed, id, 0);
+    events->ProcessConnectionStatus(MiniRtcConnectionClosed, id, 0, MiniRtcIceFailureUnknown);
     EndpointClosed(id, events->endpoint_epoch_, aborted);
   }
   {
@@ -89,7 +89,7 @@ bool GuiRuntime::CreateEndpointPeer(const std::string& id, uint64_t epoch, const
     std::unique_lock lock(remote_sessions_mutex_);
     endpoint_peers_.emplace(id, events);
   }
-  RegisterStreams(media, std::max<size_t>(1, devices_.display_info_list().size()));
+  RegisterStreams(media, std::max<size_t>(1, devices_.DisplayStreamCount()));
   MiniRtcAddDataStream(media, web_clipboard::kStream, true);
   if (managed_host_frontend_) {
     BindLocalPeer(media, {}, {}, [this, epoch](const std::string& remote, bool audio, size_t bytes) {

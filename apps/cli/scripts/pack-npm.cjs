@@ -83,6 +83,8 @@ function inspect(binary, target) {
     info.minimumOS = 'Windows 10 (VT console)';
   }
   const doctor = JSON.parse(run(binary, ['doctor', '--json'], { timeout: 15000 }));
+  if (doctor.cli_version !== project.version)
+    throw new Error(`Rebuild crossdesk-cli for ${project.version} before packaging (found ${doctor.cli_version ?? 'unknown'}).`);
   if (doctor.bridge_version !== 1) throw new Error('Native binary does not report the expected bridge version.');
   if (doctor.automation_protocol !== 'crossdesk-automation/1')
     throw new Error('Native binary does not report the expected automation protocol.');
@@ -150,6 +152,8 @@ try {
   // Include the shared path resolver so CLI-only builds use the same cache.
   for (const entry of ['apps/cli', 'apps/desktop/xmake',
                        'apps/desktop/src/path_manager', 'apps/desktop/src/common/filesystem_utf8.h',
+                       'apps/desktop/src/common/private_file.h', 'apps/desktop/src/common/private_file.cpp',
+                       'apps/desktop/src/network/lan', 'libs/controller/mobile_direct.lua',
                        'apps/desktop/src/platform/path_backend.h',
                        ...['windows', 'macos', 'linux'].map(os => `apps/desktop/src/platform/${os}/path_backend.cpp`),
                        'libs/controller/include',

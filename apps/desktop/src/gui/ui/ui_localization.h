@@ -13,6 +13,7 @@
 
 #include "../../config_center/slint_backend_preference.h"
 #include "../../privacy/privacy_screen_mode.h"
+#include "../../platform/common/input/local_shortcuts.h"
 #include "crossdesk_ui.h"
 #include "localization.h"
 
@@ -99,9 +100,15 @@ inline int ApplyMainWindowStrings(
   feedback.set_github(Text(localization::Literal("前往 GitHub 反馈", language)));
   feedback.set_github_hint(Text(localization::Literal("报告问题或提出功能建议。", language)));
   feedback.set_export(Text(localization::Literal("导出诊断日志", language)));
+#if defined(QINGHE_ENTERPRISE)
+  feedback.set_export_hint(Text("将清禾远控日志与版本信息打包为 ZIP 文件，方便 IT 排查。"));
+  feedback.set_exporting(Text(localization::Literal("正在导出…", language)));
+  feedback.set_attachment_hint(Text("导出完成后可将 ZIP 日志包发送给公司 IT 支持人员。"));
+#else
   feedback.set_export_hint(Text(localization::Literal("将 CrossDesk、MiniRTC 日志和基本版本信息保存为 ZIP 文件。", language)));
   feedback.set_exporting(Text(localization::Literal("正在导出…", language)));
   feedback.set_attachment_hint(Text(localization::Literal("请在 GitHub Issue 中附上导出的 ZIP 日志包，便于排查问题。", language)));
+#endif
   feedback.set_close(Text(localization::message_close[language]));
   auto& strings = window->global<ui::UiStrings>();
   strings.set_built_in_microphone(Text(localization::built_in_microphone[language]));
@@ -118,8 +125,13 @@ inline int ApplyMainWindowStrings(
   strings.set_window_minimize(Text(localization::window_minimize[language]));
   strings.set_window_close(Text(localization::window_close[language]));
   strings.set_save(Text(localization::save[language]));
+#if defined(QINGHE_ENTERPRISE)
+  strings.set_copyright(Text("© 2026 清禾汇创科技有限公司 · 私有化专网版"));
+  strings.set_license(Text("基于 CrossDesk (GNU GPL v3) 定制 · 服务器 remote.4qi.cn"));
+#else
   strings.set_copyright(Text(localization::copyright_notice[language]));
   strings.set_license(Text(localization::license_notice[language]));
+#endif
   auto& messages = window->global<ui::MessageStrings>();
   messages.set_messages(Text(localization::messages[language]));
   messages.set_unread(Text(localization::message_unread[language]));
@@ -175,7 +187,6 @@ inline int ApplyMainWindowStrings(
   strings.set_slint_backend_hint(Text(localization::slint_backend_hint[language]));
   strings.set_desktop_rate_control(Text(localization::desktop_rate_control[language]));
   strings.set_desktop_rate_control_hint(Text(localization::desktop_rate_control_hint[language]));
-  strings.set_use_remote_cursor(Text(localization::use_remote_cursor[language]));
   strings.set_clipboard_sync(Text(localization::clipboard_sync[language]));
   strings.set_clipboard_sync_hint(Text(localization::clipboard_sync_hint[language]));
   strings.set_pause_video_when_minimized(
@@ -225,12 +236,49 @@ inline int ApplyMainWindowStrings(
   strings.set_auto_install_updates(Text(localization::auto_install_updates[language]));
   strings.set_auto_install_updates_hint(Text(localization::auto_install_updates_hint[language]));
   strings.set_save_remote_previews(Text(localization::save_remote_previews[language]));
+  strings.set_confirm_file_transfer_close(Text(localization::Literal("关闭独立文件传输窗口前确认", language)));
   strings.set_unknown_platform(Text(localization::unknown_platform[language]));
   strings.set_privacy_local_unlock(Text(localization::privacy_local_unlock[language]));
+  strings.set_privacy_settings_group(Text(language == 0 ? "隐私屏" : "Privacy Screen"));
+  strings.set_privacy_on_remote_control(Text(
+      language == 0 ? "远控时默认开启隐私屏" : "Default privacy when controlling"));
+  strings.set_privacy_on_remote_control_hint(Text(
+      language == 0
+          ? "发起远程控制时自动请求被控端开启隐私屏（仅观看和桌面墙预览不触发）"
+          : "Automatically request privacy screen when connecting to a controllable remote device (excluding view-only and DeskHub previews)"));
+  strings.set_privacy_wallpaper_enabled(Text(
+      language == 0 ? "启用自定义隐私屏画面" : "Use custom privacy image"));
+  strings.set_privacy_wallpaper_image(Text(
+      language == 0 ? "隐私屏图片" : "Privacy image"));
+  strings.set_privacy_wallpaper_choose(Text(
+      language == 0 ? "选择图片" : "Choose"));
+  strings.set_privacy_wallpaper_reset(Text(
+      language == 0 ? "默认" : "Default"));
+  strings.set_privacy_wallpaper_default_name(Text(
+      language == 0 ? "默认企业画面" : "Default image"));
+  strings.set_privacy_wallpaper_fit(Text(
+      language == 0 ? "画面显示方式" : "Image display mode"));
+  strings.set_privacy_wallpaper_branding(Text(
+      language == 0 ? "左下角显示保护标志" : "Show brand badge on image"));
+  strings.set_privacy_wallpaper_unlock_hint(Text(
+      language == 0 ? "居中显示解锁快捷键提示" : "Show unlock shortcut on image"));
+  strings.set_privacy_wallpaper_black_preview(Text(
+      language == 0 ? "纯黑遮罩（不显示图片）" : "Pure black cover"));
+  strings.set_privacy_wallpaper_display_off_preview(Text(
+      language == 0 ? "关闭实体显示器" : "Physical displays powered off"));
+  strings.set_privacy_wallpaper_notice_preview(Text(
+      language == 0 ? "默认提示画面" : "Default notice cover"));
+  window->set_privacy_wallpaper_fit_options(
+      std::make_shared<slint::VectorModel<slint::SharedString>>(
+          language == 0
+              ? std::vector<slint::SharedString>{
+                    "填充（推荐）", "适应（完整显示）", "拉伸铺满", "原尺寸居中"}
+              : std::vector<slint::SharedString>{
+                    "Fill (Recommended)", "Fit", "Stretch", "Center"}));
   strings.set_auto_virtual_display(Text(localization::auto_virtual_display[language]));
   strings.set_immersive_fullscreen(Text(localization::immersive_fullscreen[language]));
   strings.set_immersive_fullscreen_hint(Text(localization::immersive_fullscreen_hint[language]));
-#if defined(_WIN32) || defined(__APPLE__)
+#if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   strings.set_privacy_mode(Text(localization::Literal("隐私屏模式", language)));
   std::vector<slint::SharedString> privacy_modes;
   std::vector<bool> privacy_modes_enabled;
@@ -238,7 +286,11 @@ inline int ApplyMainWindowStrings(
     privacy_modes_enabled.push_back(IsPrivacyScreenModeSupported(mode));
     switch (mode) {
       case PrivacyScreenMode::cover:
+#if defined(_WIN32)
+        privacy_modes.emplace_back(language == 0 ? "自定义壁纸 / 提示画面" : "Custom wallpaper / Notice");
+#else
         privacy_modes.emplace_back(localization::Literal("隐私提示画面", language));
+#endif
         break;
       case PrivacyScreenMode::black:
         privacy_modes.emplace_back(localization::Literal("纯黑画面", language));
@@ -256,6 +308,8 @@ inline int ApplyMainWindowStrings(
   strings.set_mute_local_audio(Text(localization::mute_local_audio[language]));
   strings.set_capture_all_audio_outputs(Text(localization::capture_all_audio_outputs[language]));
   strings.set_capture_all_audio_outputs_hint(Text(localization::capture_all_audio_outputs_hint[language]));
+  strings.set_auto_switch_microphone_input(Text(localization::auto_switch_microphone_input[language]));
+  strings.set_auto_switch_microphone_input_hint(Text(localization::auto_switch_microphone_input_hint[language]));
   strings.set_privacy_on_connect(Text(localization::privacy_on_connect[language]));
   strings.set_lock_on_disconnect(Text(localization::lock_on_disconnect[language]));
   strings.set_file_save_path(
@@ -296,6 +350,7 @@ inline int ApplyMainWindowStrings(
   strings.set_download(Text(localization::manual_download[language]));
   strings.set_install_update(Text(localization::install_update[language]));
   strings.set_retry_update(Text(localization::retry_update[language]));
+  strings.set_update_waiting(Text(localization::update_download_retry[language]));
   strings.set_install_update_confirm(
       Text(localization::install_update_confirm[language]));
   strings.set_input_password(Text(localization::input_password[language]));
@@ -351,13 +406,14 @@ inline int ApplyMainWindowStrings(
       Text(localization::self_hosted_server_settings[language]));
   strings.set_access_website(Text(localization::access_website[language]));
   strings.set_release_date_label(Text(localization::release_date[language]));
-  strings.set_later(Text(localization::cancel[language]));
+  strings.set_later(Text(language == 0 ? "稍后提醒" : localization::permission_later[language]));
   return language;
 }
 
 template <typename Window>
 inline int ApplyStreamWindowStrings(
-    const slint::ComponentHandle<Window>& window, int language_index) {
+    const slint::ComponentHandle<Window>& window, int language_index,
+    const shortcuts::Bindings& bindings = shortcuts::kDefaults) {
   const int language =
       localization::detail::ClampLanguageIndex(language_index);
   auto& strings = window->template global<ui::StreamStrings>();
@@ -381,16 +437,26 @@ inline int ApplyStreamWindowStrings(
   strings.set_view_only_notice(Text(localization::Literal("当前处于仅观看模式", language)));
   strings.set_enable_view_only(Text(localization::Literal("开启仅观看", language)));
   strings.set_send_shortcut(Text(localization::send_shortcut[language]));
+  strings.set_switch_display(Text(localization::Literal("切换屏幕", language)));
+  strings.set_switched_to(Text(localization::Literal("已切换至", language)));
   strings.set_resume_control(Text(localization::Literal("恢复控制", language)));
   strings.set_settings(Text(localization::settings[language]));
+  const auto cursor_shortcut = shortcuts::Label(bindings[shortcuts::CycleCursor]);
+  strings.set_cycle_cursor(Text(localization::Literal("切换光标模式", language) +
+      (cursor_shortcut.empty() ? "" : " (" + cursor_shortcut + ")")));
+  strings.set_cursor_modes(std::make_shared<slint::VectorModel<slint::SharedString>>(
+      std::vector{Text(localization::Literal("主控端光标", language)),
+                  Text(localization::Literal("被控端光标", language)),
+                  Text(localization::Literal("隐藏光标", language))}));
+  strings.set_cursor_mode_notices(std::make_shared<slint::VectorModel<slint::SharedString>>(
+      std::vector{Text(localization::Literal("使用主控端光标", language)),
+                  Text(localization::Literal("使用被控端光标", language)),
+                  Text(localization::Literal("光标已隐藏", language))}));
   strings.set_game_mode(Text(localization::Literal("游戏模式", language)));
-#ifdef __APPLE__
-  constexpr auto exit_shortcut = "Control+Option+Return";
-#else
-  constexpr auto exit_shortcut = "Ctrl+Alt+Enter";
-#endif
-  strings.set_exit_game_mode(Text(localization::Literal("退出游戏模式", language) + " (" + exit_shortcut + ")"));
-  auto exit_hint = localization::Literal("按 {0} 退出游戏模式", language);
+  const auto exit_shortcut = shortcuts::Label(bindings[shortcuts::ExitGame]);
+  strings.set_exit_game_mode(Text(localization::Literal("退出游戏模式", language) +
+      (exit_shortcut.empty() ? "" : " (" + exit_shortcut + ")")));
+  auto exit_hint = localization::Literal(exit_shortcut.empty() ? "切换窗口可退出游戏模式" : "按 {0} 退出游戏模式", language);
   if (const auto pos = exit_hint.find("{0}"); pos != std::string::npos)
     exit_hint.replace(pos, 3, exit_shortcut);
   strings.set_game_mode_exit_hint(Text(exit_hint));
@@ -417,17 +483,29 @@ inline int ApplyStreamWindowStrings(
       Text(localization::video_settings_unavailable[language]));
   strings.set_video_quality(Text(localization::video_quality[language]));
   strings.set_frame_rate(Text(localization::video_frame_rate[language]));
+  strings.set_follow_controller_window(Text(localization::follow_controller_resolution[language]));
   strings.set_remote_resolution(Text(localization::resolution[language]));
+  strings.set_adaptation_policy(
+      Text(localization::video_adaptation_policy[language]));
   strings.set_quality_low(Text(localization::video_quality_low[language]));
   strings.set_quality_medium(
       Text(localization::video_quality_medium[language]));
   strings.set_quality_high(Text(localization::video_quality_high[language]));
+  strings.set_priority_frame_rate(
+      Text(localization::video_priority_frame_rate[language]));
+  strings.set_priority_quality(
+      Text(localization::video_priority_quality[language]));
+  strings.set_priority_balanced(
+      Text(localization::video_priority_balanced[language]));
   strings.set_audio(Text(localization::audio_capture[language]));
   strings.set_clipboard_enable(Text(localization::clipboard_enable[language]));
   strings.set_clipboard_disable(Text(localization::clipboard_disable[language]));
   strings.set_clipboard_global_off(Text(localization::Literal("请先在设置中开启剪贴板同步", language)));
   strings.set_mute(Text(localization::mute[language]));
   strings.set_select_file(Text(localization::select_file[language]));
+  strings.set_file_browser_tooltip(Text(localization::Literal("文件传输", language) + "\n" +
+      localization::Literal("打开后，对方可在本次连接中浏览本机目录并发送文件。", language)));
+  strings.set_file_request_hint(Text(localization::Literal("对方希望传输文件，请点击文件夹按钮。", language)));
   strings.set_show_stats(
       Text(localization::show_net_traffic_stats[language]));
   strings.set_hide_stats(
@@ -475,6 +553,10 @@ inline int ApplyStreamWindowStrings(
       Text(localization::transport_encryption_enabled[language]));
   strings.set_stats_encryption_disabled(
       Text(localization::transport_encryption_disabled[language]));
+  strings.set_release_to_detach(
+      Text(localization::Literal("松开以在独立窗口显示", language)));
+  strings.set_release_to_merge(
+      Text(localization::Literal("松开以合并到此窗口", language)));
   return language;
 }
 

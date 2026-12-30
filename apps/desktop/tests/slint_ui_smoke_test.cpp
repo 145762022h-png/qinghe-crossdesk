@@ -1,5 +1,6 @@
 #include "crossdesk_ui.h"
 #include "application/window_presentation.h"
+#include "application/update_prompt.h"
 #include "fa_solid_900.h"
 #include "features/gallery/gallery_window_state.h"
 #include "ui/release_notes_text.h"
@@ -230,8 +231,40 @@ void ConfigureMainCapturePage(
 #endif
 
   if (options.page == "settings" || options.page == "settings-scroll-hover" ||
-      options.page == "settings-scrolled" || options.page == "settings-scroll-drag") {
+      options.page == "settings-scrolled" || options.page == "settings-scroll-drag" ||
+      options.page == "settings-privacy") {
     window->set_settings_open(true);
+    if (options.page == "settings-privacy") {
+      window->set_privacy_on_connect_enabled(true);
+      window->set_privacy_on_remote_control_enabled(true);
+      window->set_privacy_local_unlock_allowed(true);
+      window->set_lock_on_disconnect_enabled(true);
+      window->set_lock_on_disconnect_available(true);
+      window->set_privacy_wallpaper_available(true);
+      window->set_privacy_wallpaper_enabled(true);
+      window->set_privacy_wallpaper_fit_index(0);
+      window->set_privacy_wallpaper_show_branding(true);
+      window->set_privacy_wallpaper_show_unlock_hint(true);
+      window->set_privacy_wallpaper_name("默认企业画面");
+      if (!options.demo_assets_path.empty()) {
+        window->set_privacy_wallpaper_preview(
+            slint::Image::load_from_path(options.demo_assets_path.c_str()));
+        window->set_privacy_wallpaper_has_preview(true);
+      } else {
+        slint::SharedPixelBuffer<slint::Rgba8Pixel> demo(320, 180);
+        auto* px = demo.begin();
+        for (int y = 0; y < 180; ++y) {
+          for (int x = 0; x < 320; ++x) {
+            px[y * 320 + x] = {
+                static_cast<uint8_t>(20 + x / 8),
+                static_cast<uint8_t>(70 + y / 2),
+                static_cast<uint8_t>(165 + x / 6), 255};
+          }
+        }
+        window->set_privacy_wallpaper_preview(slint::Image(std::move(demo)));
+        window->set_privacy_wallpaper_has_preview(true);
+      }
+    }
   } else if (options.page == "main-menu-badges") {
     window->set_announcement_unread(4);
     window->set_update_available(true);
@@ -432,6 +465,7 @@ int RunCaptureMode(
       tile.id = device.remote_id;
       tile.name = device.display_name;
       tile.online = tile.presence_known = tile.connected = true;
+      tile.view_only = false;
       tile.has_frame = device.has_thumbnail;
       tile.frame = device.thumbnail;
       tile.selected = options.page == "gallery-batch";
@@ -539,9 +573,9 @@ int RunCaptureMode(
           options.page == "main-device-tooltip-moved" ||
           options.page == "main-device-tooltip-edge" ||
           options.page == "main-device-tooltip-exit") {
-        const float titlebar = window->get_minimum_window_height() - 472.0f;
+        const float titlebar = window->get_minimum_window_height() - 524.0f;
         window->window().dispatch_pointer_move_event(
-            slint::LogicalPosition(slint::Point<float>{90.0f, titlebar + 330.0f}));
+            slint::LogicalPosition(slint::Point<float>{90.0f, titlebar + 380.0f}));
         if (options.page != "main-device-tooltip") {
           // A second event in the same card verifies hover movement without
           // pressing the mouse or relying on another enter/leave event.
@@ -551,9 +585,15 @@ int RunCaptureMode(
             const bool leave = options.page == "main-device-tooltip-exit";
             window->window().dispatch_pointer_move_event(slint::LogicalPosition(
                 slint::Point<float>{leave ? 2.0f : edge ? window->get_minimum_window_width() - 40.0f : 170.0f,
-                    leave ? 2.0f : titlebar + 340.0f}));
+                    leave ? 2.0f : titlebar + 390.0f}));
           });
         }
+      } else if (options.page == "settings-privacy") {
+        window->window().dispatch_pointer_scroll_event(
+            slint::LogicalPosition(slint::Point<float>{340.0f, 260.0f}),
+            0.0f, -940.0f);
+        window->window().dispatch_pointer_move_event(
+            slint::LogicalPosition(slint::Point<float>{2.0f, 2.0f}));
       } else if (options.page == "settings-scroll-hover" ||
                  options.page == "settings-scrolled" ||
                  options.page == "settings-scroll-drag") {
@@ -585,7 +625,7 @@ int RunCaptureMode(
       } else if (options.page == "main-recent-scrolled") {
         window->window().dispatch_pointer_scroll_event(
             slint::LogicalPosition(slint::Point<float>{
-                400.0f, window->get_minimum_window_height() - 472.0f + 360.0f}),
+                400.0f, window->get_minimum_window_height() - 524.0f + 410.0f}),
             -400.0f, 0.0f);
         window->window().dispatch_pointer_move_event(
             slint::LogicalPosition(slint::Point<float>{2.0f, 2.0f}));
@@ -593,7 +633,7 @@ int RunCaptureMode(
                  options.page == "main-menu-badges") {
         const auto menu_position = slint::LogicalPosition(
             slint::Point<float>{window->get_minimum_window_width() - 38.0f,
-                window->get_minimum_window_height() - 472.0f + 20.0f});
+                window->get_minimum_window_height() - 524.0f + 26.0f});
         window->window().dispatch_pointer_press_event(
             menu_position, slint::PointerEventButton::Left);
         window->window().dispatch_pointer_release_event(
@@ -605,14 +645,14 @@ int RunCaptureMode(
         const bool copy = options.page == "main-copy-tooltip";
         window->window().dispatch_pointer_move_event(slint::LogicalPosition(
             slint::Point<float>{window->get_minimum_window_width() / 2 - (copy ? 48.0f : 38.0f),
-                window->get_minimum_window_height() - 472.0f +
-                    (copy ? 150.0f : 184.0f)}));
+                window->get_minimum_window_height() - 524.0f +
+                    (copy ? 182.0f : 218.0f)}));
       } else if (options.page == "main-copy-released" ||
                  options.page == "main-copy-released-outside" ||
                  options.page == "main-keyboard-tab") {
         const auto copy_position = slint::LogicalPosition(slint::Point<float>{
             window->get_minimum_window_width() / 2 - 48.0f,
-            window->get_minimum_window_height() - 472.0f + 150.0f});
+            window->get_minimum_window_height() - 524.0f + 182.0f});
         window->window().dispatch_pointer_move_event(copy_position);
         window->window().dispatch_pointer_press_event(
             copy_position, slint::PointerEventButton::Left);
@@ -660,7 +700,7 @@ bool VerifyMainWindowGeometry() {
     crossdesk::gallery::WindowState placement;
     const float width = component->get_minimum_window_width();
     const float height = component->get_minimum_window_height();
-    if (width != 640.0f || height != 472.0f) return false;
+    if (width != 680.0f || height != 524.0f) return false;
     if (restore) {
       placement.BeginRestore();
       placement.PrepareForShow(
@@ -725,42 +765,42 @@ bool VerifyWorkbenchActions() {
   window->on_connect_requested([&](slint::SharedString id) {
     if (id == "987 654 321") ++connections;
   });
-  click(width / 2 - 48, 150);
-  click(width / 2 - 98, 184);
-  click(width / 2 - 68, 184);
-  click(width / 2 - 38, 184);
+  click(width / 2 - 48, 182);
+  click(width / 2 - 98, 218);
+  click(width / 2 - 68, 218);
+  click(width / 2 - 38, 218);
   if (copies != 1 || visibility_changes != 1 || refreshes != 1 ||
       !window->get_reset_password_open()) return false;
   window->set_reset_password_open(false);
   window->set_password_change_pending(true);
-  click(width / 2 - 68, 184);
-  click(width / 2 - 38, 184);
+  click(width / 2 - 68, 218);
+  click(width / 2 - 38, 218);
   if (refreshes != 1 || window->get_reset_password_open()) return false;
-  click(width * 0.75f - 6, 216);
+  click(width * 0.75f - 6, 252);
   // Space activates the focused primary button; pending state blocks repeats.
   window->window().dispatch_key_press_event(" ");
   window->window().dispatch_key_release_event(" ");
   if (connections != 2) return false;
   window->set_connection_pending(true);
-  click(width * 0.75f - 6, 216);
+  click(width * 0.75f - 6, 252);
   if (connections != 2) return false;
   window->set_connection_pending(false);
-  click(width - 38, 20);
-  click(width - 78, 56);
+  click(width - 37, 26);
+  click(width - 78, 68);
   if (!window->get_settings_open()) return false;
   // Both tabs must remain at the same position, including with a save error.
-  click(width / 2 + 87, 89);
+  click(width / 2 + 87, 115);
   if (window->get_settings_tab() != 1) return false;
-  click(width / 2 - 87, 89);
+  click(width / 2 - 87, 115);
   if (window->get_settings_tab() != 0) return false;
-  click(width / 2 + 87, 89);
+  click(width / 2 + 87, 115);
   window->set_gallery_settings_error("Unable to save settings. Please try again.");
-  click(width / 2 - 87, 89);
+  click(width / 2 - 87, 115);
   if (window->get_settings_tab() != 0) return false;
   window->set_gallery_settings_error("");
   window->set_settings_open(false);
-  // DeskHub follows the ID/IP mode switch when direct IP connections are enabled.
-  click(window->get_ip_direct_enabled() ? 204 : 60, 20);
+  // DeskHub sits directly to the left of the menu button in the brand topbar.
+  click(width - 108, 26);
   if (!gallery_opened) return false;
   crossdesk::ui::RecentConnection device{};
   device.remote_id = "987654321";
@@ -773,7 +813,7 @@ bool VerifyWorkbenchActions() {
   window->on_recent_connect([&](slint::SharedString id) {
     recent_connected = id == "987654321";
   });
-  click(100, 344);
+  click(100, 390);
   if (!recent_connected) return false;
   bool password_submitted = false, cancelled = false;
   window->on_connection_submit_password([&](slint::SharedString value, bool) {
@@ -783,8 +823,8 @@ bool VerifyWorkbenchActions() {
   window->set_connection_password("654321");
   window->set_connection_password_required(true);
   window->set_connection_dialog_open(true);
-  click(width / 2 + 62, 312);
-  click(width / 2 - 62, 312);
+  click(width / 2 + 62, 338);
+  click(width / 2 - 62, 338);
   if (!password_submitted || !cancelled) return false;
   window->set_connection_dialog_open(false);
 
@@ -802,7 +842,7 @@ bool VerifyWorkbenchActions() {
   });
   window->set_alias_input("");
   window->set_alias_open(true);
-  click(width / 2, 238);
+  click(width / 2, 264);
   type("Office\n");
   if (!renamed || window->get_alias_open()) {
     std::cerr << "Alias editor did not accept the typed name; text="
@@ -878,6 +918,20 @@ int main() {
   auto window = crossdesk::ui::MainWindow::create();
   auto stream = crossdesk::ui::StreamWindow::create();
   auto server = crossdesk::ui::ServerWindow::create();
+#if defined(__linux__) && !defined(__OHOS__)
+  static_assert(crossdesk::kDefaultPrivacyScreenMode == crossdesk::PrivacyScreenMode::black);
+  static_assert(!crossdesk::IsPrivacyScreenModeSupported(crossdesk::PrivacyScreenMode::cover));
+  crossdesk::ui_localization::ApplyMainWindowStrings(window, 0);
+  const auto modes = window->get_privacy_mode_options();
+  const auto enabled = window->get_privacy_modes_enabled();
+  if (modes->row_count() != 2 || !enabled->row_data(0).value_or(false) ||
+      !enabled->row_data(1).value_or(false) ||
+      std::string(modes->row_data(0).value()) != crossdesk::localization::Literal("纯黑画面", 0) ||
+      std::string(modes->row_data(1).value()) != crossdesk::localization::Literal("关闭实体显示器", 0)) {
+    std::cerr << "Linux privacy screen options must match the saved mode order\n";
+    return 13;
+  }
+#endif
   if (!RegisterFontAwesome(window->window()) ||
       !RegisterFontAwesome(stream->window()) ||
       !RegisterFontAwesome(server->window())) {
@@ -971,6 +1025,45 @@ int main() {
   }
   window->set_update_available(false);
   window->set_update_check_status(crossdesk::ui::UpdateCheckStatus::Idle);
+  {
+    using State = crossdesk::ui::UpdateDownloadState;
+    for (auto state : {State::Downloading, State::Downloaded}) {
+      auto dialog = crossdesk::ui::MainWindow::create();
+      dialog->set_update_download_state(state);
+      dialog->set_update_download_progress(42);
+      dialog->set_update_available(true);
+      if (!dialog->get_update_dialog_visible() ||
+          (state == State::Downloading && std::string(dialog->get_update_action_text()) != "42%")) {
+        std::cerr << "Background download must not suppress the prompt or progress\n";
+        return 8;
+      }
+    }
+    crossdesk::UpdatePrompt prompt;
+    auto wall = crossdesk::ui::MainWindow::create();
+    wall->set_gallery_mode(true);
+    wall->set_update_open(false);
+    wall->set_update_available(true);
+    wall->set_lan_open(true);
+    prompt.Observe("v1.7.13-9", true);
+    if (wall->get_can_show_update_prompt() || !prompt.pending()) return 8;
+    wall->set_lan_open(false);
+    if (!wall->get_can_show_update_prompt()) return 8;
+    prompt.Present(wall);
+    if (!wall->get_update_dialog_visible() || prompt.pending()) return 8;
+    wall->set_update_open(false);
+    auto main = crossdesk::ui::MainWindow::create();
+    main->set_update_open(false);
+    main->set_update_available(true);
+    prompt.Observe("v1.7.13-9", true);
+    prompt.Present(main);
+    if (main->get_update_open()) return 8;
+    prompt.Observe("v1.7.13-10", true);
+    prompt.Present(main);
+    if (!main->get_update_dialog_visible()) return 8;
+    prompt.Observe("v1.7.13-11", true);
+    prompt.Observe("v1.7.13-9", false);
+    if (prompt.pending()) return 8;
+  }
   if (const char *snapshot_path =
           std::getenv("CROSSDESK_SETTINGS_UI_SNAPSHOT")) {
     window->set_about_open(false);

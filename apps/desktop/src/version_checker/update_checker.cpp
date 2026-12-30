@@ -8,8 +8,10 @@
 namespace crossdesk {
 using namespace std::chrono_literals;
 
-UpdateChecker::UpdateChecker(std::string current_version, Fetch fetch)
-    : current_version_(std::move(current_version)), fetch_(std::move(fetch)) {}
+UpdateChecker::UpdateChecker(std::string current_version, Fetch fetch,
+                             std::chrono::seconds check_interval)
+    : current_version_(std::move(current_version)), fetch_(std::move(fetch)),
+      check_interval_(check_interval) {}
 
 UpdateChecker::~UpdateChecker() { Stop(); }
 
@@ -19,6 +21,7 @@ bool UpdateChecker::RequestCheck(TimePoint now) {
   }
   try {
     pending_ = std::async(std::launch::async, fetch_);
+    last_check_ = now;
     status_ = Status::Checking;
     return true;
   } catch (const std::exception& error) {
@@ -26,6 +29,10 @@ bool UpdateChecker::RequestCheck(TimePoint now) {
     ScheduleRetry(now);
     return false;
   }
+}
+
+bool UpdateChecker::CheckOnRestore(TimePoint now) {
+  return (!last_check_ || now - *last_check_ >= 5min) && RequestCheck(now);
 }
 
 bool UpdateChecker::Poll(TimePoint now) {
@@ -70,7 +77,7 @@ bool UpdateChecker::Poll(TimePoint now) {
                                  latest_->release_date, latest_->patch);
   status_ = update_available_ ? Status::Available : Status::UpToDate;
   failures_ = 0;
-  next_check_ = now + 6h;
+  next_check_ = now + check_interval_;
   return true;
 }
 

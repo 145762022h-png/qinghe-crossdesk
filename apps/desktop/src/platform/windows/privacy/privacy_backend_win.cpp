@@ -29,7 +29,6 @@ namespace {
 
 constexpr wchar_t kClassName[] = L"CrossDesk.PrivacyWindow";
 constexpr UINT kEmergency = WM_APP + 71;
-constexpr int kHotkeyId = 0x4353;
 
 std::string Error(const char* operation, DWORD code = GetLastError()) {
   const std::string result = std::string(operation) +
@@ -39,11 +38,21 @@ std::string Error(const char* operation, DWORD code = GetLastError()) {
   return result;
 }
 
+bool RegisterUnlockShortcut(HWND window, int chord) {
+  const UINT mods = MOD_NOREPEAT | ((chord & shortcuts::kCtrl) ? MOD_CONTROL : 0) |
+      ((chord & shortcuts::kAlt) ? MOD_ALT : 0) | ((chord & shortcuts::kShift) ? MOD_SHIFT : 0) |
+      ((chord & shortcuts::kMeta) ? MOD_WIN : 0);
+  return RegisterHotKey(window, chord, mods, chord & shortcuts::kKeyMask) != FALSE;
+}
+
 bool DesktopName(HDESK desktop, wchar_t (&name)[256]) {
   DWORD needed = 0;
   return desktop && GetUserObjectInformationW(desktop, UOI_NAME, name,
                                               sizeof(name), &needed);
 }
+
+enum class PrivacyDesktopUse { cover, start_isolation, keep_isolation };
+bool CheckPrivacyDesktop(PrivacyDesktopUse use, bool* locked = nullptr);
 
 struct MonitorEnumeration {
   std::vector<RECT> rects;
@@ -63,8 +72,9 @@ BOOL CALLBACK EnumMonitor(HMONITOR monitor, HDC, LPRECT, LPARAM data) {
 }
 
 class WindowsPrivacyBackend final : public PrivacyBackend {
+  using DisplayState = WindowsPrivacyDisplay::State;
  public:
-  WindowsPrivacyBackend() {
+  explicit WindowsPrivacyBackend(WindowsPrivacyDisplay* display) : display_(display) {
     wake_event_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (!wake_event_) wake_error_ = Error("CreateEventW privacy commands");
   }
@@ -124,15 +134,9 @@ class WindowsPrivacyBackend final : public PrivacyBackend {
     }
     if (!Initialize(error)) return false;
     emergency_ = false;
-    allow_local_unlock_ = text.allow_local_unlock;
     health_error_.clear();
-    if (!RegisterHotKey(sink_, kHotkeyId,
-                        MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
-                        VK_F12)) {
-      error = Error("RegisterHotKey Ctrl+Alt+Shift+F12");
-      return false;
-    }
-    hotkey_ = true;
+    if (!SetUnlockShortcut(text.unlock_shortcut, error)) return false;
+    active_ = true;
     if (!text.display_off) {
       WaitForHostCursor();
       if (!cursor_guard_.Start(error)) return false;
@@ -140,29 +144,38 @@ class WindowsPrivacyBackend final : public PrivacyBackend {
     block_input_ = block_input;
     if (block_input && !input_guard_.Start(sink_, kEmergency, error))
       return false;
-    if (text.display_off) return display_off_.Start(error);
+    if (text.display_off) {
+      if (!display_) return display_off_.StartPrivacy(error);
+      // Only request isolation once local input and emergency recovery are ready.
+      display_->state = DisplayState::requested;
+      return true;
+    }
     if (!band_guard_.Start(text, error)) return false;
     return ReconcileMonitors(error);
   }
 
   void UpdateText(const PrivacyScreenText& text) override {
-    allow_local_unlock_ = text.allow_local_unlock;
-    band_guard_.UpdateCoverStyle(text);
+    if (!active_) return;
+    std::string error;
+    if (SetUnlockShortcut(text.unlock_shortcut, error))
+      band_guard_.UpdateCoverStyle(text);
   }
   void Recover() override {
     display_off_.Stop();
+    if (display_) {
+      auto state = display_->state.load();
+      while (state != DisplayState::idle && state != DisplayState::releasing &&
+             !display_->state.compare_exchange_weak(state, state == DisplayState::shared
+                 ? DisplayState::releasing : DisplayState::idle)) {}
+    }
     std::string band_error;
     band_guard_.Stop(band_error);
     if (band_guard_.stopped()) windows_.clear();
     input_guard_.Stop();
     block_input_ = false;
-    if (hotkey_) {
-      if (UnregisterHotKey(sink_, kHotkeyId) ||
-          GetLastError() == ERROR_HOTKEY_NOT_REGISTERED)
-        hotkey_ = false;
-      else
-        Error("UnregisterHotKey");
-    }
+    active_ = false;
+    std::string hotkey_error;
+    SetUnlockShortcut(0, hotkey_error);
     // The sink lives across sessions. Do not let an already-posted emergency
     // command from a closed session cancel a subsequent connection.
     if (sink_) {
@@ -184,11 +197,13 @@ class WindowsPrivacyBackend final : public PrivacyBackend {
     cursor_guard_.Stop(cursor_error);
   }
 
-  bool RecoveryPending() const override { return display_off_.active(); }
+  bool RecoveryPending() const override {
+    return display_off_.active() || (display_ && display_->state == DisplayState::releasing);
+  }
 
   bool IsRecovered() const override {
-    return !display_off_.active() && band_guard_.stopped() && windows_.empty() &&
-           input_guard_.stopped() && !hotkey_ &&
+    return !RecoveryPending() && band_guard_.stopped() && windows_.empty() &&
+           input_guard_.stopped() && !unlock_shortcut_ &&
            cursor_guard_.stopped();
   }
 
@@ -217,15 +232,29 @@ class WindowsPrivacyBackend final : public PrivacyBackend {
       std::string error;
       if (!input_guard_.Healthy(error)) return {error, false};
     }
+    if (display_ && !display_off_.active()) {
+      const auto state = display_->state.load();
+      if (state == DisplayState::requested || state == DisplayState::releasing)
+        return {{}, false, false};
+      if (state == DisplayState::standalone || state == DisplayState::shared) {
+        std::string error;
+        if (!display_off_.StartPrivacy(error, state == DisplayState::shared))
+          return {error, false};
+      }
+    }
     if (display_off_.active()) {
       if (!health_error_.empty()) return {health_error_, false};
+      const auto health = display_off_.Poll();
+      if (!health.failure.empty()) return health;
       const auto now = GetTickCount64();
       if (!last_check_ || now - last_check_ >= 100) {
         last_check_ = now;
-        if (!IsWindowsPrivacyDesktopAvailable(true))
+        const auto use = health.ready || health.verification_pending
+            ? PrivacyDesktopUse::keep_isolation : PrivacyDesktopUse::start_isolation;
+        if (!CheckPrivacyDesktop(use))
           return {"The local Windows desktop is no longer available", false};
       }
-      return display_off_.Poll();
+      return health;
     }
     if (band_guard_.stopped()) return {health_error_, false};
     // Input messages wake the thread immediately; expensive health queries
@@ -239,6 +268,27 @@ class WindowsPrivacyBackend final : public PrivacyBackend {
   }
 
  private:
+  bool SetUnlockShortcut(int chord, std::string& error) {
+    if (chord == unlock_shortcut_) return true;
+    // Use the chord itself as the ID so queued messages from old bindings
+    // are ignored. Reserve the new chord before giving up local recovery.
+    if (chord && !RegisterUnlockShortcut(sink_, chord)) {
+      const auto code = GetLastError();
+      error = Error(("RegisterHotKey " + shortcuts::Label(chord)).c_str(), code);
+      return false;
+    }
+    if (unlock_shortcut_ && !UnregisterHotKey(sink_, unlock_shortcut_) &&
+        GetLastError() != ERROR_HOTKEY_NOT_REGISTERED) {
+      error = Error("UnregisterHotKey");
+      if (chord) UnregisterHotKey(sink_, chord);
+      return false;
+    }
+    unlock_shortcut_ = chord;
+    input_guard_.SetUnlockShortcut(chord);
+    emergency_ = false;
+    return true;
+  }
+
   bool PumpMessage() {
     MSG message{};
     if (!PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) return false;
@@ -437,7 +487,8 @@ class WindowsPrivacyBackend final : public PrivacyBackend {
     auto self = reinterpret_cast<WindowsPrivacyBackend*>(
         GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     if (msg == WM_HOTKEY || msg == kEmergency) {
-      if (self && hwnd == self->sink_ && self->allow_local_unlock_)
+      if (self && hwnd == self->sink_ && self->active_ && self->unlock_shortcut_ &&
+          wp == static_cast<WPARAM>(self->unlock_shortcut_))
         self->emergency_ = true;
       return 0;
     }
@@ -461,13 +512,14 @@ class WindowsPrivacyBackend final : public PrivacyBackend {
   std::string wake_error_;
   PrivacyInputGuard input_guard_;
   bool block_input_ = false;
+  WindowsPrivacyDisplay* display_;
   WindowsPrivacyDisplayOff display_off_;
   PrivacyCursorGuard cursor_guard_;
   PrivacyBandGuard band_guard_;
   std::unique_ptr<ScopedWindowsPhysicalCoordinates> dpi_scope_;
   bool registered_ = false;
-  bool hotkey_ = false;
-  bool allow_local_unlock_ = true;
+  bool active_ = false;
+  int unlock_shortcut_ = 0;
   bool emergency_ = false;
   bool layout_changed_ = false;
   bool topology_pending_ = false;
@@ -477,9 +529,7 @@ class WindowsPrivacyBackend final : public PrivacyBackend {
   std::string health_error_;
 };
 
-}  // namespace
-
-bool IsWindowsPrivacyDesktopAvailable(bool display_off, bool* locked) {
+bool CheckPrivacyDesktop(PrivacyDesktopUse use, bool* locked) {
   // LockApp can display the lock screen while OpenInputDesktop still reports
   // Default. Desktop-name checks alone are NOT a session-unlocked check.
   DWORD session = 0;
@@ -492,29 +542,45 @@ bool IsWindowsPrivacyDesktopAvailable(bool display_off, bool* locked) {
                                    WTSSessionInfoEx, &buffer, &bytes))
     return false;
   const auto info = reinterpret_cast<WTSINFOEXW*>(buffer);
-  const bool active = bytes >= sizeof(WTSINFOEXW) && info->Level == 1 &&
+  const bool active = info && bytes >= sizeof(WTSINFOEXW) && info->Level == 1 &&
                       info->Data.WTSInfoExLevel1.SessionState == WTSActive;
   const auto flags = active ? info->Data.WTSInfoExLevel1.SessionFlags : WTS_SESSIONSTATE_UNKNOWN;
   WTSFreeMemory(buffer);
-  // Only physical output isolation is independent of the input desktop.
-  // Keep covers and hooks on Default. A UAC desktop is not a locked session.
   if (locked) *locked = flags == WTS_SESSIONSTATE_LOCK;
-  if (flags == WTS_SESSIONSTATE_LOCK) return display_off;
+  if (flags == WTS_SESSIONSTATE_LOCK) return use != PrivacyDesktopUse::cover;
   if (flags != WTS_SESSIONSTATE_UNLOCK) return false;
+
+  // UAC can switch an unlocked console to Winlogon or deny access to it.
+  // Only keep an already verified output isolated. The guard continues to
+  // check the single virtual target, and hooks stay on Default.
+  const bool isolated = use == PrivacyDesktopUse::keep_isolation;
   HDESK input = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
-  if (!input) return false;
+  if (!input) return isolated && GetLastError() == ERROR_ACCESS_DENIED;
   wchar_t input_name[256]{}, thread_name[256]{};
-  const bool ok =
-      DesktopName(input, input_name) &&
-      DesktopName(GetThreadDesktop(GetCurrentThreadId()), thread_name) &&
-      _wcsicmp(input_name, L"Default") == 0 &&
-      _wcsicmp(input_name, thread_name) == 0;
+  const bool named = DesktopName(input, input_name);
   CloseDesktop(input);
-  return ok;
+  if (!named) return false;
+  if (isolated && _wcsicmp(input_name, L"Winlogon") == 0) return true;
+  return _wcsicmp(input_name, L"Default") == 0 &&
+         DesktopName(GetThreadDesktop(GetCurrentThreadId()), thread_name) &&
+         _wcsicmp(input_name, thread_name) == 0;
 }
 
-std::unique_ptr<PrivacyBackend> CreateWindowsPrivacyBackend() {
-  return std::make_unique<WindowsPrivacyBackend>();
+}  // namespace
+
+bool IsWindowsPrivacyShortcutAvailable(int chord) {
+  // Probe on the UI thread. Only the privacy worker owns a lasting registration.
+  if (!RegisterUnlockShortcut(nullptr, chord)) return false;
+  return UnregisterHotKey(nullptr, chord) != FALSE;
+}
+
+bool IsWindowsPrivacyDesktopAvailable(bool display_off, bool* locked) {
+  return CheckPrivacyDesktop(display_off ? PrivacyDesktopUse::start_isolation
+                                         : PrivacyDesktopUse::cover, locked);
+}
+
+std::unique_ptr<PrivacyBackend> CreateWindowsPrivacyBackend(WindowsPrivacyDisplay* display) {
+  return std::make_unique<WindowsPrivacyBackend>(display);
 }
 
 }  // namespace crossdesk

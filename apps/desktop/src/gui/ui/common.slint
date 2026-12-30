@@ -57,35 +57,35 @@ export global FloatingBarStyle {
 
 // Fields and selection controls share a muted fill.
 export global ControlStyle {
-    out property <color> surface: UiTheme.pick(#dce6f3, #303236);
-    out property <color> hover: UiTheme.pick(#cedef1, #393b40);
-    out property <color> pressed: UiTheme.pick(#bfd2ec, #43464b);
-    out property <color> selected: UiTheme.pick(#bcd4f7, #263c63);
-    out property <color> selected-hover: UiTheme.pick(#adcaf1, #314b78);
-    out property <color> selected-pressed: UiTheme.pick(#99bce8, #3c598b);
-    out property <color> selected-text: UiTheme.pick(#1d4e9e, #d6e5ff);
-    out property <color> disabled: UiTheme.pick(#f0f2f5, #2a2b2f);
-    out property <color> icon: UiTheme.pick(#52657f, #bcbfc6);
-    out property <color> input-surface: UiTheme.pick(#dee7f2, #2d2f33);
-    out property <color> input-focused: UiTheme.pick(#e5ecf5, #292c32);
-    out property <color> input-placeholder: UiTheme.pick(#566a84, #a5a9b2);
+    out property <color> surface: UiTheme.pick(#eaf1f9, #1b2636);
+    out property <color> hover: UiTheme.pick(#dfecfb, #223045);
+    out property <color> pressed: UiTheme.pick(#cfe2f8, #2a3c56);
+    out property <color> selected: UiTheme.pick(#d8e8ff, #172f52);
+    out property <color> selected-hover: UiTheme.pick(#c6dfff, #1f3c66);
+    out property <color> selected-pressed: UiTheme.pick(#b2d3ff, #284b7d);
+    out property <color> selected-text: UiTheme.pick(#0f62d6, #93c5fd);
+    out property <color> disabled: UiTheme.pick(#f1f5f9, #1a2230);
+    out property <color> icon: UiTheme.pick(#475569, #94a3b8);
+    out property <color> input-surface: UiTheme.pick(#f1f5fa, #1a2433);
+    out property <color> input-focused: UiTheme.pick(#ffffff, #1e2b3d);
+    out property <color> input-placeholder: UiTheme.pick(#64748b, #64748b);
     // Tint the standard Fluent editor to match the custom fields.
-    out property <color> input-tint: UiTheme.pick(#235eaa26, #8c96b00b);
-    out property <color> input-focus-tint: UiTheme.pick(#235eaa1e, #779cff13);
+    out property <color> input-tint: UiTheme.pick(#0f62d614, #60a5fa0e);
+    out property <color> input-focus-tint: UiTheme.pick(#0f62d60d, #60a5fa18);
 }
 
 // Keep the button surface distinct from the field fill.
 export global ButtonStyle {
-    out property <color> surface: UiTheme.surface;
-    out property <color> hover: UiTheme.pick(#f0f5ff, #323439);
-    out property <color> pressed: UiTheme.pick(#dfe9fa, #3c3f44);
-    out property <color> border: UiTheme.pick(#b8c7db, #4b4d53);
-    out property <color> hover-border: UiTheme.pick(#7e9fd1, #6d717a);
-    out property <color> pressed-border: UiTheme.pick(#6488bf, #606671);
-    out property <color> disabled-border: UiTheme.pick(#dce2eb, #37393e);
-    out property <color> selected: UiTheme.pick(#3564e3, #3567db);
-    out property <color> selected-hover: UiTheme.pick(#4574f0, #3d6fe4);
-    out property <color> selected-pressed: UiTheme.pick(#254cc0, #2d58bb);
+    out property <color> surface: UiTheme.pick(#ffffff99, #182231);
+    out property <color> hover: UiTheme.pick(#eaf4ff, #1e2d42);
+    out property <color> pressed: UiTheme.pick(#d7ebff, #263952);
+    out property <color> border: UiTheme.pick(#cbd8e8, #2b394d);
+    out property <color> hover-border: UiTheme.pick(#38bdf899, #38bdf877);
+    out property <color> pressed-border: UiTheme.pick(#0f62d6, #60a5fa);
+    out property <color> disabled-border: UiTheme.pick(#e2e8f0, #1f2937);
+    out property <color> selected: UiTheme.pick(#0f62d6, #2563eb);
+    out property <color> selected-hover: UiTheme.pick(#1b72e8, #3b82f6);
+    out property <color> selected-pressed: UiTheme.pick(#0b4db0, #1d4ed8);
     out property <color> danger-hover: #b42318;
 }
 
@@ -134,6 +134,7 @@ export global FontAwesomeIcons {
     out property <string> minus: "\u{f068}";
     out property <string> pen: "\u{f304}";
     out property <string> play: "\u{f04b}";
+    out property <string> power-off: "\u{f011}";
     out property <string> rotate: "\u{f2f1}";
     out property <string> rotate-left: "\u{f2ea}";
     out property <string> signal: "\u{f012}";
@@ -268,6 +269,8 @@ export component CompactComboBox inherits FlatSurface {
     }
     in property <length> maximum-popup-height: root.model.length * 23px + 8px;
     in-out property <int> current-index: 0;
+    in property <string> fallback-text;
+    private property <string> current-text: root.current-index < 0 ? root.fallback-text : root.model[root.current-index];
     in property <bool> controlled-selection: false;
     in property <bool> enabled: true;
     in property <bool> subtle: false;
@@ -312,13 +315,13 @@ export component CompactComboBox inherits FlatSurface {
     accessible-expandable: true;
     accessible-expanded: combo-popup.is-open;
     accessible-action-expand => { if root.enabled && root.model.length > 0 && !combo-popup.is-open { combo-touch.clicked(); } }
-    accessible-value: root.model[root.current-index];
+    accessible-value: root.current-text;
 
     Text {
         x: root.subtle ? 10px : 8px;
         width: parent.width - self.x - (root.show-arrow ? 28px : self.x);
         height: parent.height;
-        text: root.model[root.current-index];
+        text: root.current-text;
         color: root.enabled && root.option-enabled(root.current-index) ? UiTheme.primary-text(#202124) : UiTheme.disabled-text;
         font-size: root.subtle ? 12px : ImGuiFontStyle.body;
         overflow: elide;
@@ -475,8 +478,8 @@ export component MiniToggleSwitch inherits Rectangle {
 
     width: 29px;
     height: 16px;
-    background: !root.enabled ? (root.checked ? UiTheme.pick(#6e9ddacc, #466aa3cc) : UiTheme.pick(#9a9a9acc, #62656ccc))
-              : root.checked ? UiTheme.pick(#2463c7, ButtonStyle.selected) : UiTheme.pick(#9a9a9a, #62656c);
+    background: !root.enabled ? (root.checked ? UiTheme.pick(#6e9ddacc, #466aa3cc) : UiTheme.pick(#94a3b8cc, #475569cc))
+              : root.checked ? UiTheme.pick(#0f62d6, ButtonStyle.selected) : UiTheme.pick(#cbd5e1, #475569);
     border-radius: 8px;
     Rectangle {
         x: root.checked ? parent.width - self.width - 2px : 2px;
@@ -532,10 +535,10 @@ export component PrimaryButton inherits FlatSurface {
 
     min-width: 72px;
     height: 32px;
-    background: !root.enabled ? UiTheme.pick(#b8c1d1, #52555c)
+    background: !root.enabled ? UiTheme.pick(#b8c1d1, #334155)
               : touch.pressed ? ButtonStyle.selected-pressed
-              : touch.has-hover ? ButtonStyle.selected-hover
-              : ButtonStyle.selected;
+              : touch.has-hover ? (UiTheme.dark ? @linear-gradient(180deg, #60a5fa 0%, #3b82f6 100%) : @linear-gradient(180deg, #1568d8 0%, #0c56c0 100%))
+              : (UiTheme.dark ? @linear-gradient(180deg, #3b82f6 0%, #2563eb 100%) : @linear-gradient(180deg, #1b72e8 0%, #0f62d6 100%));
     outline-enabled: false;
     border-radius: UiRadius.control;
     animate background { duration: 100ms; }
@@ -597,7 +600,7 @@ export component ToggleSwitch inherits Rectangle {
 
     width: 36px;
     height: 20px;
-    background: !root.enabled ? UiTheme.pick(#d0d5dd, #404248) : root.checked ? UiTheme.pick(#2463c7, ButtonStyle.selected) : UiTheme.inactive-text(#98a2b3);
+    background: !root.enabled ? UiTheme.pick(#d0d5dd, #334155) : root.checked ? UiTheme.pick(#0f62d6, ButtonStyle.selected) : UiTheme.pick(#cbd5e1, #475569);
     border-radius: self.height / 2;
 
     Rectangle {

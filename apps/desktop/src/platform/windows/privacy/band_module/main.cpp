@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cwchar>
 #include <vector>
 
@@ -40,6 +41,7 @@ class Windows {
     return false;
   }
   bool Initialize() {
+    SyncWallpaperFromShared();
     const HMODULE user = GetModuleHandleW(L"user32.dll");
     create_ = reinterpret_cast<CreatePrivacyWindowInBand>(
         GetProcAddress(user, "CreateWindowInBand"));
@@ -171,6 +173,28 @@ class Windows {
     }
     return true;
   }
+  void SyncWallpaperFromShared() {
+    if (!shared_) return;
+    for (int attempt = 0; attempt < 8; ++attempt) {
+      const LONG seq1 = InterlockedCompareExchange(&shared_->wallpaper_seq, 0, 0);
+      if (seq1 == 0 || (seq1 & 1) || seq1 == wallpaper_seq_) return;
+      std::atomic_thread_fence(std::memory_order_acquire);
+      const bool enabled = shared_->wallpaper_enabled != 0;
+      const int fit = static_cast<int>(shared_->wallpaper_fit);
+      const bool show_branding = shared_->wallpaper_show_branding != 0;
+      const bool show_unlock_hint = shared_->wallpaper_show_unlock_hint != 0;
+      wchar_t image_path[520]{};
+      wcsncpy_s(image_path, shared_->wallpaper_image_path, _TRUNCATE);
+      std::atomic_thread_fence(std::memory_order_acquire);
+      const LONG seq2 = InterlockedCompareExchange(&shared_->wallpaper_seq, 0, 0);
+      if (seq1 == seq2) {
+        ApplyPrivacyWallpaperConfig(module, enabled, image_path, fit,
+                                    show_branding, show_unlock_hint);
+        wallpaper_seq_ = seq1;
+        return;
+      }
+    }
+  }
   bool changed = false;
 
  private:
@@ -191,6 +215,7 @@ class Windows {
     }
     if (message == WM_CLOSE) return 0;
     if (message == kPrivacyTextChanged) {
+      if (self) self->SyncWallpaperFromShared();
       InvalidateRect(hwnd, nullptr, TRUE);
       return 0;
     }
@@ -205,11 +230,11 @@ class Windows {
       RECT rect{};
       GetClientRect(hwnd, &rect);
       if (self) {
-        const auto style = static_cast<PrivacyCoverStyle>(
-            InterlockedCompareExchange(&self->shared_->cover_style, 0, 0));
+        const LONG cover = InterlockedCompareExchange(&self->shared_->cover_style, 0, 0);
+        const auto style = static_cast<PrivacyCoverStyle>(LOWORD(cover));
         const wchar_t* hint = style == PrivacyCoverStyle::unlock_hint
             ? self->shared_->unlock_hint : self->shared_->locked_hint;
-        if (!DrawPrivacyCover(dc, rect, PrivacyWindowDpi(hwnd), module, hint, style)) {
+        if (!DrawPrivacyCover(dc, rect, PrivacyWindowDpi(hwnd), module, hint, style, HIWORD(cover))) {
           self->paint_failed_ = true;
           self->Fail(L"Paint privacy screen");
         }
@@ -220,6 +245,7 @@ class Windows {
     return DefWindowProcW(hwnd, message, wp, lp);
   }
   PrivacyBandShared* shared_;
+  LONG wallpaper_seq_ = 0;
   bool paint_failed_ = false;
   std::vector<PrivacyBandWindow> windows_;
   ATOM atom_ = 0;
@@ -259,6 +285,10 @@ DWORD Run() {
   }
   DWORD exit_code = ERROR_SUCCESS;
   {
+    struct WallpaperGuard {
+      explicit WallpaperGuard(HINSTANCE mod) { InitPrivacyWallpaper(mod); }
+      ~WallpaperGuard() { ShutdownPrivacyWallpaper(); }
+    } wallpaper_guard(module);
     ScopedWindowsPhysicalCoordinates dpi;
     Windows windows(shared);
     try {

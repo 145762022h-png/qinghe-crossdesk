@@ -8,6 +8,9 @@
 #define _UPDATE_CORE_H_
 
 #include "network/https_proxy.h"
+#if defined(QINGHE_ENTERPRISE)
+#include "qinghe_enterprise.h"
+#endif
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -20,7 +23,11 @@ namespace crossdesk::updater {
 namespace fs = std::filesystem;
 
 inline constexpr std::uint64_t kMaxPackageSize = 2ULL * 1024 * 1024 * 1024;
+#if defined(QINGHE_ENTERPRISE)
+inline constexpr char kDownloadOrigin[] = "https://remote.4qi.cn/files";
+#else
 inline constexpr char kDownloadOrigin[] = "https://downloads.crossdesk.cn";
+#endif
 
 struct Artifact {
   std::string platform;
@@ -53,9 +60,13 @@ std::string SignedDownload(const std::string& manifest, const std::string& platf
 std::string Sha256(const std::string& value);
 void VerifyPackage(const fs::path& file, const Artifact& artifact);
 void CopyPackage(const fs::path& source, const fs::path& destination, const Artifact& artifact);
+struct DownloadCallbacks {
+  std::function<void()> verifying;
+  std::function<void(const std::string&)> log;
+};
 void DownloadPackage(const Artifact& artifact, const fs::path& destination,
                      std::atomic<int>& progress, const std::atomic<bool>& cancel,
-                     const HttpProxyRoute& proxy = {});
+                     const HttpProxyRoute& proxy = {}, const DownloadCallbacks& callbacks = {});
 std::string ReadText(const fs::path& file, std::size_t maximum = 65536);
 void WriteText(const fs::path& file, const std::string& text);
 fs::path PrivateDirectory();

@@ -6,6 +6,7 @@
 
 #include "privacy_input_guard.h"
 
+#include "../../common/input/local_shortcuts.h"
 #include "rd_log.h"
 #include "touch_mouse_promotion.h"
 #include "windows_input_marker.h"
@@ -14,10 +15,11 @@ namespace crossdesk {
 
 namespace {
 void ReleaseCancelledTouch() {
-  if (!touch_mouse_promotion.TakePendingRelease(GetTickCount64())) return;
+  const DWORD flags = touch_mouse_promotion.TakePendingReleaseFlags(GetTickCount64());
+  if (!flags) return;
   INPUT release{};
   release.type = INPUT_MOUSE;
-  release.mi.dwFlags = MOUSEEVENTF_LEFTUP;
+  release.mi.dwFlags = flags;
   release.mi.dwExtraInfo = kInjectedMouseInputMarker;
   if (SendInput(1, &release, sizeof(INPUT)) != 1)
     LOG_WARN("Release promoted touch failed, error={}", GetLastError());
@@ -303,17 +305,24 @@ LRESULT CALLBACK PrivacyInputGuard::KeyboardHook(int code, WPARAM wp,
   auto self = current_;
   if (code < 0 || !self) return CallNextHookEx(nullptr, code, wp, lp);
   const auto& key = *reinterpret_cast<KBDLLHOOKSTRUCT*>(lp);
-  if ((key.flags & LLKHF_INJECTED) &&
-      key.dwExtraInfo == kInjectedKeyboardInputMarker)
+  if (key.flags & LLKHF_INJECTED) {
+    // Allow untagged input from the Windows touch keyboard and other apps
+    // once the initial release of held inputs is complete.
+    if (key.dwExtraInfo != kInjectedKeyboardInputMarker && !self->healthy_.load())
+      return 1;
     return CallNextHookEx(nullptr, code, wp, lp);
-  if (!(key.flags & LLKHF_INJECTED) && key.vkCode < 256) {
+  }
+  if (key.vkCode < 256) {
     self->physical_keys_[key.vkCode] = !(key.flags & LLKHF_UP);
-    const auto& keys = self->physical_keys_;
-    if (key.vkCode == VK_F12 && !(key.flags & LLKHF_UP) &&
-        (keys[VK_LCONTROL] || keys[VK_RCONTROL]) &&
-        (keys[VK_LMENU] || keys[VK_RMENU]) &&
-        (keys[VK_LSHIFT] || keys[VK_RSHIFT]))
-      PostMessageW(self->owner_, self->exit_message_, 0, 0);
+    const int chord = self->unlock_shortcut_.load();
+    if (chord && !(key.flags & LLKHF_UP) && key.vkCode == (chord & shortcuts::kKeyMask)) {
+      const auto& keys = self->physical_keys_;
+      const int mods = shortcuts::Modifiers(keys[VK_LCONTROL] || keys[VK_RCONTROL],
+          keys[VK_LMENU] || keys[VK_RMENU], keys[VK_LSHIFT] || keys[VK_RSHIFT],
+          keys[VK_LWIN] || keys[VK_RWIN]);
+      if (mods == (chord & ~shortcuts::kKeyMask))
+        PostMessageW(self->owner_, self->exit_message_, chord, 0);
+    }
   }
   return 1;
 }
@@ -323,16 +332,15 @@ LRESULT CALLBACK PrivacyInputGuard::MouseHook(int code, WPARAM wp, LPARAM lp) {
   if (code < 0 || !self) return CallNextHookEx(nullptr, code, wp, lp);
   const auto& mouse = *reinterpret_cast<MSLLHOOKSTRUCT*>(lp);
   if (!(mouse.flags & LLMHF_INJECTED)) return 1;
-  if (mouse.dwExtraInfo == kInjectedMouseInputMarker) {
-    // Gesture hooks may replace a click with unmarked input that privacy
-    // mode must block. Keep remote right and middle clicks intact, but let
-    // hooks finish any local presses released during the initial handoff.
-    if ((wp == WM_RBUTTONDOWN || wp == WM_RBUTTONUP ||
-         wp == WM_MBUTTONDOWN || wp == WM_MBUTTONUP) && self->healthy_.load())
-      return 0;
-  } else if (!touch_mouse_promotion.Accept(wp, mouse, GetTickCount64())) {
+  if (mouse.dwExtraInfo != kInjectedMouseInputMarker &&
+      !touch_mouse_promotion.Accept(wp, mouse, GetTickCount64()))
     return 1;
-  }
+  // Gesture hooks may replace a click with unmarked input that privacy
+  // mode must block. Keep remote right and middle clicks intact, but let
+  // hooks finish any local presses released during the initial handoff.
+  if ((wp == WM_RBUTTONDOWN || wp == WM_RBUTTONUP ||
+       wp == WM_MBUTTONDOWN || wp == WM_MBUTTONUP) && self->healthy_.load())
+    return 0;
   return CallNextHookEx(nullptr, code, wp, lp);
 }
 

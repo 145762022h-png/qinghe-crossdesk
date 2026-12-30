@@ -1,0 +1,66 @@
+import { ScrollView } from "std-widgets.slint";
+import { ControlStyle, FontAwesomeIcons } from "common.slint";
+import { FlatSurface } from "ui_surface.slint";
+import { UiTheme } from "ui_theme.slint";
+import { UiRadius } from "ui_radius.slint";
+
+export component DisplayMenu inherits FlatSurface {
+    in property <[string]> labels;
+    in property <[string]> full-names: root.labels;
+    in property <int> selected;
+    in property <bool> can-open;
+    in property <string> open-label;
+    callback choose(int, bool);
+    background: UiTheme.surface;
+    border-radius: UiRadius.surface;
+    // Consume padding and wheel events locally, including at scroll limits.
+    TouchArea { mouse-cursor: default; scroll-event(event) => { accept } }
+    list := ScrollView {
+        x: 6px; y: 6px; width: parent.width - 12px; height: parent.height - 12px;
+        viewport-height: root.labels.length * 32px;
+        horizontal-scrollbar-policy: always-off;
+        for label[index] in root.labels: row := Rectangle {
+            y: index * 32px; width: list.visible-width; height: 32px;
+            private property <bool> current: root.selected == index;
+            private property <string> name: index < root.full-names.length && root.full-names[index] != ""
+                ? root.full-names[index] : label;
+            border-radius: UiRadius.control;
+            background: select-touch.pressed ? ControlStyle.pressed
+                : row.current ? ControlStyle.selected : select-touch.has-hover ? ControlStyle.hover : transparent;
+            if row.current: Text {
+                width: 26px; height: parent.height; text: FontAwesomeIcons.check;
+                font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 12px;
+                color: ControlStyle.selected-text; horizontal-alignment: center; vertical-alignment: center;
+            }
+            Text {
+                x: 26px; width: select-touch.width - 32px; height: parent.height;
+                text: row.name; font-size: 12px; overflow: elide; vertical-alignment: center;
+                color: row.current ? ControlStyle.selected-text : UiTheme.text;
+            }
+            select-touch := TouchArea {
+                width: parent.width - (root.can-open ? 32px : 0px); height: parent.height;
+                accessible-role: button; accessible-label: row.name;
+                accessible-action-default => { root.choose(index, false); }
+                mouse-cursor: pointer;
+                clicked => { root.choose(index, false); }
+            }
+            if root.can-open: Rectangle {
+                x: parent.width - 32px; width: 32px; height: parent.height;
+                border-radius: UiRadius.control;
+                background: open-touch.has-hover ? ControlStyle.hover : transparent;
+                accessible-role: button; accessible-label: root.open-label + " · " + row.name;
+                accessible-action-default => { root.choose(index, true); }
+                Path {
+                    x: 8px; y: 8px; width: 16px; height: 16px;
+                    viewbox-width: 16; viewbox-height: 16;
+                    commands: "M 9 2 L 14 2 L 14 7 M 14 2 L 7 9 M 7 4 L 3 4 L 3 13 L 12 13 L 12 9";
+                    stroke: UiTheme.text; stroke-width: 1.4px;
+                }
+                open-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.choose(index, true); }
+                }
+            }
+        }
+    }
+}

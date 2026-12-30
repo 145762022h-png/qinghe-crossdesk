@@ -10,11 +10,11 @@
 Unicode true
 
 ; Installer initial constants
-!define PRODUCT_NAME "CrossDesk"
+!define PRODUCT_NAME "清禾远控"
 !define PRODUCT_VERSION "${VERSION}"
 !define PRODUCT_VERSION_NUMERIC "${VERSION_NUMERIC}"
-!define PRODUCT_PUBLISHER "CrossDesk"
-!define PRODUCT_WEB_SITE "https://www.crossdesk.cn/"
+!define PRODUCT_PUBLISHER "清禾汇创科技有限公司"
+!define PRODUCT_WEB_SITE "https://remote.4qi.cn/"
 !define APP_NAME "CrossDesk"
 !define UNINSTALL_REG_KEY "CrossDesk"
 !define UNLOCK_CLSID "{FBEC31A3-7425-4EB0-9A95-C0F61B79CF3A}"
@@ -23,6 +23,8 @@ Unicode true
 !define UNLOCK_DLL "$SYSDIR\crossdesk_unlock.dll"
 !define PRODUCT_SERVICE_NAME "CrossDeskService"
 !define REPAIR_FILENAME "Repair-CrossDesk-Service.cmd"
+!define VDD_NAME "Virtual Display Driver"
+!define ERROR_AUTHENTICODE_TRUST_NOT_ESTABLISHED 0xE0000242
 Var DriverName
 
 ; Installer icon path
@@ -119,10 +121,10 @@ FunctionEnd
 Name "${PRODUCT_NAME} ${PRODUCT_VERSION}"
 OutFile "crossdesk-win-${TARGET_ARCH}-${PRODUCT_VERSION}.exe"
 VIProductVersion "${PRODUCT_VERSION_NUMERIC}"
-VIAddVersionKey /LANG=${LANG_ENGLISH} "CompanyName" "CrossDesk"
-VIAddVersionKey /LANG=${LANG_ENGLISH} "FileDescription" "CrossDesk Installer"
+VIAddVersionKey /LANG=${LANG_ENGLISH} "CompanyName" "清禾汇创科技有限公司"
+VIAddVersionKey /LANG=${LANG_ENGLISH} "FileDescription" "清禾远控安装程序"
 VIAddVersionKey /LANG=${LANG_ENGLISH} "FileVersion" "${PRODUCT_VERSION}"
-VIAddVersionKey /LANG=${LANG_ENGLISH} "LegalCopyright" "Copyright (C) CrossDesk contributors"
+VIAddVersionKey /LANG=${LANG_ENGLISH} "LegalCopyright" "Copyright (C) CrossDesk contributors / QingHe HuiChuang"
 VIAddVersionKey /LANG=${LANG_ENGLISH} "OriginalFilename" "crossdesk-win-${TARGET_ARCH}-${PRODUCT_VERSION}.exe"
 VIAddVersionKey /LANG=${LANG_ENGLISH} "ProductName" "${PRODUCT_NAME}"
 VIAddVersionKey /LANG=${LANG_ENGLISH} "ProductVersion" "${PRODUCT_VERSION}"
@@ -131,7 +133,7 @@ VIAddVersionKey /LANG=${LANG_ENGLISH} "ProductVersion" "${PRODUCT_VERSION}"
 !else
     InstallDir "$PROGRAMFILES\CrossDesk"
 !endif
-InstallDirRegKey HKCU "Software\${PRODUCT_NAME}" "InstallDir"
+InstallDirRegKey HKCU "Software\CrossDesk" "InstallDir"
 ShowInstDetails show
 
 ; Keep a single installer or uninstaller in the file replacement and service
@@ -178,11 +180,25 @@ cancelInstall:
     Abort
 
 installApp:
-    ; Manual upgrades lack /CROSSDESK_UPDATE. Check before replacing the executable.
+    ; Always create/refresh the desktop shortcut on manual installs and when
+    ; upgrading an installation that already has a legacy desktop shortcut.
     StrCpy $CreateDesktopShortcut 0
     ${If} $UpdateMode = 0
-    ${AndIfNot} ${FileExists} "$INSTDIR\CrossDesk.exe"
         StrCpy $CreateDesktopShortcut 1
+    ${Else}
+        SetShellVarContext current
+        ${If} ${FileExists} "$DESKTOP\清禾汇创远控.lnk"
+        ${OrIf} ${FileExists} "$DESKTOP\CrossDesk.lnk"
+        ${OrIf} ${FileExists} "$DESKTOP\${PRODUCT_NAME}.lnk"
+            StrCpy $CreateDesktopShortcut 1
+        ${EndIf}
+        SetShellVarContext all
+        ${If} ${FileExists} "$DESKTOP\清禾汇创远控.lnk"
+        ${OrIf} ${FileExists} "$DESKTOP\CrossDesk.lnk"
+        ${OrIf} ${FileExists} "$DESKTOP\${PRODUCT_NAME}.lnk"
+            StrCpy $CreateDesktopShortcut 1
+        ${EndIf}
+        SetShellVarContext current
     ${EndIf}
 
     ; Finish extraction in NSIS private storage before modifying the installation.
@@ -201,7 +217,7 @@ installApp:
     File "${APP_BUILD_DIR}\crossdesk_privacy_cursor_helper.exe"
     File "${APP_BUILD_DIR}\crossdesk_privacy_window.dll"
     File /x crossdesk_unlock.dll /x crossdesk_privacy_window.dll /x slint_cpp.dll "${APP_BUILD_DIR}\*.dll"
-    File /r "${APP_BUILD_DIR}\usbmmidd_v2"
+    File /r "${APP_BUILD_DIR}\vdd"
     File "${APP_BUILD_DIR}\VBCABLE_Driver_Pack46.zip"
     ClearErrors
     WriteUninstaller "$PLUGINSDIR\payload\uninstall.exe"
@@ -246,7 +262,23 @@ restore_failed:
     Abort
 
 files_installed:
+    ; Lock custom $INSTDIR ACLs so LocalSystem service binaries cannot be modified by non-admin users
+    nsExec::ExecToLog '"$SYSDIR\icacls.exe" "$INSTDIR" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX"'
+    Pop $0
+    nsExec::ExecToLog '"$SYSDIR\icacls.exe" "$INSTDIR\*" /reset /T /C /Q'
+    Pop $0
     SetOutPath "$INSTDIR"
+    ; Bundle default privacy wallpaper cleanly (remote.4qi.cn uses public Let's Encrypt TLS)
+    SetOverwrite on
+    File "${__FILEDIR__}\privacy_wallpaper.png"
+    ${IfNot} ${FileExists} "$INSTDIR\privacy_wallpaper.ini"
+        ClearErrors
+        FileOpen $0 "$INSTDIR\privacy_wallpaper.ini" w
+        ${IfNot} ${Errors}
+            FileWrite $0 "[Wallpaper]$\r$\nenabled=1$\r$\nimage_path=privacy_wallpaper.png$\r$\nfit=fill$\r$\nshow_branding=0$\r$\nshow_unlock_hint=0$\r$\n"
+            FileClose $0
+        ${EndIf}
+    ${EndIf}
     ; Publish the repair entry before service registration or verification can fail.
     SetShellVarContext all
     !insertmacro RemoveRepairShortcuts
@@ -286,7 +318,7 @@ files_installed:
 
     ; Write uninstall information
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}" "DisplayName" "${PRODUCT_NAME}"
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}" "UninstallString" "$INSTDIR\uninstall.exe"
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}" "UninstallString" "$\"$INSTDIR\uninstall.exe$\""
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}" "DisplayVersion" "${PRODUCT_VERSION}"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}" "InstallLocation" "$INSTDIR"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}" "Publisher" "${PRODUCT_PUBLISHER}"
@@ -294,7 +326,7 @@ files_installed:
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}" "DisplayIcon" "$INSTDIR\CrossDesk.exe"
     WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}" "NoModify" 1
     WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}" "NoRepair" 1
-    WriteRegStr HKCU "Software\${PRODUCT_NAME}" "InstallDir" "$INSTDIR"
+    WriteRegStr HKCU "Software\CrossDesk" "InstallDir" "$INSTDIR"
     Call VerifyUnattendedUpgrade
     ; Report the optional component only after the service and uninstall entry
     ; are in place. Keep the existing silent driver result precedence.
@@ -312,12 +344,25 @@ files_installed:
 SectionEnd
 
 Section -AdditionalIcons
+    ; Remove stale CrossDesk shortcuts and avoid duplicates when writing to All Users.
+    SetShellVarContext current
+    Delete "$DESKTOP\CrossDesk.lnk"
+    Delete "$SMPROGRAMS\CrossDesk.lnk"
+    Delete "$DESKTOP\清禾汇创远控.lnk"
+    Delete "$SMPROGRAMS\清禾汇创远控.lnk"
+    Delete "$DESKTOP\${PRODUCT_NAME}.lnk"
+    Delete "$SMPROGRAMS\${PRODUCT_NAME}.lnk"
+
+    SetShellVarContext all
+    Delete "$DESKTOP\CrossDesk.lnk"
+    Delete "$SMPROGRAMS\CrossDesk.lnk"
+    Delete "$DESKTOP\清禾汇创远控.lnk"
+    Delete "$SMPROGRAMS\清禾汇创远控.lnk"
     ${If} $CreateDesktopShortcut = 1
         CreateShortCut "$DESKTOP\${PRODUCT_NAME}.lnk" "$INSTDIR\CrossDesk.exe" "" "$INSTDIR\CrossDesk.exe"
     ${EndIf}
-
-    ; Start menu shortcut
     CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}.lnk" "$INSTDIR\CrossDesk.exe" "" "$INSTDIR\CrossDesk.exe"
+    SetShellVarContext current
 SectionEnd
 
 Section "Uninstall"
@@ -373,6 +418,15 @@ uninstallApp:
     !endif
 
     Call un.UnregisterInstalledService
+    DetailPrint "$(RemoveDriver)"
+    nsExec::ExecToLog '"$INSTDIR\CrossDesk.exe" --uninstall-display-driver'
+    Pop $2
+    ${If} $2 S== "3010"
+        DetailPrint "$(RestartToRemove)"
+    ${ElseIf} $2 S!= "0"
+        DetailPrint "$(DriverRemovalFailed)"
+    ${EndIf}
+
     ${If} $PurgeLocalData == ${BST_CHECKED}
         nsExec::ExecToLog '"$INSTDIR\crossdesk_service.exe" --purge-local-data'
         Pop $0
@@ -382,7 +436,6 @@ uninstallApp:
             Quit
         ${EndIf}
     ${EndIf}
-    Call un.RemoveUsbmmiddDriver
 
     ; Delete main executable and uninstaller
     Delete "$INSTDIR\CrossDesk.exe"
@@ -399,10 +452,21 @@ uninstallApp:
     ; Recursively delete installation directory
     RMDir /r "$INSTDIR"
 
-    ; Delete desktop and start menu shortcuts
+    ; Delete desktop and start menu shortcuts (both current user and all users)
+    SetShellVarContext current
     Delete "$DESKTOP\${PRODUCT_NAME}.lnk"
     Delete "$SMPROGRAMS\${PRODUCT_NAME}.lnk"
+    Delete "$DESKTOP\清禾汇创远控.lnk"
+    Delete "$SMPROGRAMS\清禾汇创远控.lnk"
+    Delete "$DESKTOP\CrossDesk.lnk"
+    Delete "$SMPROGRAMS\CrossDesk.lnk"
     SetShellVarContext all
+    Delete "$DESKTOP\${PRODUCT_NAME}.lnk"
+    Delete "$SMPROGRAMS\${PRODUCT_NAME}.lnk"
+    Delete "$DESKTOP\清禾汇创远控.lnk"
+    Delete "$SMPROGRAMS\清禾汇创远控.lnk"
+    Delete "$DESKTOP\CrossDesk.lnk"
+    Delete "$SMPROGRAMS\CrossDesk.lnk"
     !insertmacro RemoveRepairShortcuts
     SetShellVarContext current
 
@@ -410,7 +474,7 @@ uninstallApp:
     DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}"
 
     ; Delete remembered install dir
-    DeleteRegKey HKCU "Software\${PRODUCT_NAME}"
+    DeleteRegKey HKCU "Software\CrossDesk"
 SectionEnd
 
 ; ------ Functions ------
@@ -500,7 +564,12 @@ FunctionEnd
         ${EndIf}
         DetailPrint "$(DriverDeferred)"
     ${ElseIf} $0 != 0
-        StrCpy $DriverSetupResult 1603
+        ; VDD can be approved later from an interactive administrator session.
+        ; Compare numerically because ExecWait returns a signed decimal code.
+        ${If} $DriverName != "${VDD_NAME}"
+        ${OrIf} $0 <> ${ERROR_AUTHENTICODE_TRUST_NOT_ESTABLISHED}
+            StrCpy $DriverSetupResult 1603
+        ${EndIf}
         DetailPrint "$(DriverFailed)"
         MessageBox MB_ICONEXCLAMATION|MB_OK "$(DriverFailed)$\r$\n$(DriverRetry)" /SD IDOK
     ${Else}
@@ -510,7 +579,13 @@ FunctionEnd
 
 Function PrepareBundledDrivers
     StrCpy $DriverSetupResult 0
-    !insertmacro PrepareDriver "Amyuni usbmmidd" "--install-display-driver"
+    ; The upstream package has no native 32-bit Windows driver.
+    ${If} ${RunningX64}
+        StrCpy $1 "--install-display-driver"
+        IfSilent 0 +2
+        StrCpy $1 "$1 --silent"
+        !insertmacro PrepareDriver "${VDD_NAME}" "$1"
+    ${EndIf}
     !insertmacro PrepareDriver "VB-CABLE" "--install-audio-driver"
 FunctionEnd
 
@@ -703,90 +778,4 @@ unregister_with_sc:
         MessageBox MB_ICONSTOP|MB_OK "$(RemoveFailed)$\r$\n$(MUI_UNTEXT_ABORT_TITLE)"
         Abort
     ${EndIf}
-FunctionEnd
-
-; The installer or first headless session records HKLM\SOFTWARE\CrossDesk\
-; UsbmmiddDriverInstalled in the 64-bit registry view. Only a driver CrossDesk
-; installed is removed here; one set up by the user for other software stays.
-; The native driver installer resolves usbmmIdd.dll relative to the working
-; directory, so run it from the driver folder. Failures are logged, not fatal:
-; the driver can still be removed from Device Manager.
-Function un.RemoveUsbmmiddDriver
-    ${If} ${RunningX64}
-        StrCpy $3 "$INSTDIR\usbmmidd_v2\deviceinstaller64.exe"
-        SetRegView 64
-    ${Else}
-        StrCpy $3 "$INSTDIR\usbmmidd_v2\deviceinstaller.exe"
-    ${EndIf}
-    ClearErrors
-    ReadRegDWORD $0 HKLM "Software\${PRODUCT_NAME}" "UsbmmiddDriverInstalled"
-    ${If} ${Errors}
-        Goto done
-    ${EndIf}
-
-    ; 1 = installed by CrossDesk, 2 = removal attempted or pending.
-    ; A device with the same hardware ID may have been installed since the
-    ; last uninstall. A pending marker permits only a read-only query.
-    ${If} $0 == 1
-        ; Record the attempt first so interruption cannot authorize another removal.
-        ClearErrors
-        WriteRegDWORD HKLM "Software\${PRODUCT_NAME}" "UsbmmiddDriverInstalled" 2
-        ${If} ${Errors}
-            DetailPrint "$(DriverMarkerFailed)"
-            Goto done
-        ${EndIf}
-    ${ElseIf} $0 != 2
-        Goto done
-    ${EndIf}
-
-    IfFileExists "$3" 0 done
-    SetOutPath "$INSTDIR\usbmmidd_v2"
-    ${If} $0 == 2
-        Goto confirm_absence
-    ${EndIf}
-
-    DetailPrint "$(RemoveDriver)"
-    ; Unplug every virtual monitor first (the driver allows up to four).
-    StrCpy $1 0
-unplug_loop:
-    nsExec::ExecToLog '"$3" enableidd 0'
-    Pop $2
-    IntOp $1 $1 + 1
-    ${If} $2 = 0
-    ${AndIf} $1 < 4
-        Goto unplug_loop
-    ${EndIf}
-    nsExec::ExecToLog '"$3" stop usbmmidd'
-    Pop $2
-    nsExec::ExecToLog '"$3" remove usbmmidd'
-    Pop $2
-    ${If} $2 = 1
-        DetailPrint "$(RestartToRemove)"
-        Goto leave_driver_dir
-    ${ElseIf} $2 != 0
-        DetailPrint "$(DriverRemovalFailed)"
-        Goto leave_driver_dir
-    ${EndIf}
-
-confirm_absence:
-    ; DevCon may return zero even when a per-device removal failed. Check all
-    ; devices (including non-present ones) and require the bundled tool's exact
-    ; absence message; errors, unknown or truncated output must keep ownership.
-    nsExec::ExecToStack '"$3" findall usbmmidd'
-    Pop $2
-    Pop $4
-    ${If} $2 != 0
-    ${OrIf} $4 S!= "No matching devices found.$\r$\n"
-        DetailPrint "$(DriverRemovalUnknown)"
-        DetailPrint "$4"
-        Goto leave_driver_dir
-    ${EndIf}
-
-    DeleteRegValue HKLM "Software\${PRODUCT_NAME}" "UsbmmiddDriverInstalled"
-    DeleteRegKey /ifempty HKLM "Software\${PRODUCT_NAME}"
-
-leave_driver_dir:
-    SetOutPath "$TEMP"
-done:
-    SetRegView 32
 FunctionEnd

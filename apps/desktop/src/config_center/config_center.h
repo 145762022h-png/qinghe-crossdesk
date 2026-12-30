@@ -25,9 +25,13 @@
 #include "keep_awake_mode.h"
 #include "proxy_settings.h"
 #include "network/https_proxy.h"
+#include "platform/common/input/local_shortcuts.h"
 #include "privacy/privacy_screen_mode.h"
 #include "slint_backend_preference.h"
 #include "theme_preference.h"
+#if defined(QINGHE_ENTERPRISE)
+#include "qinghe_enterprise.h"
+#endif
 
 namespace crossdesk {
 
@@ -53,7 +57,7 @@ class ConfigCenter {
     CHINESE = 0, ENGLISH = 1, RUSSIAN = 2, TRADITIONAL_CHINESE = 3,
     JAPANESE = 4, KOREAN = 5, GERMAN = 6, FRENCH = 7, SPANISH = 8,
     BRAZILIAN_PORTUGUESE = 9, TURKISH = 10, HEBREW = 11, VIETNAMESE = 12,
-    SYSTEM = 13
+    ARABIC = 13, SYSTEM = 14
   };
   // config.ini and numeric console commands reserve 10 for "follow system".
   static constexpr int kSystemLanguageSetting = 10;
@@ -141,6 +145,7 @@ class ConfigCenter {
 #endif
   int SetDaemon(bool enable_daemon);
   int SetPrivacyScreen(bool enable_privacy_screen);
+  int SetPrivacyOnRemoteControl(bool enabled);
   int SetPrivacyLocalUnlock(bool allowed);
 #ifdef __APPLE__
   int SetAutoVirtualDisplay(bool enabled);
@@ -150,6 +155,8 @@ class ConfigCenter {
 #endif
   int SetMuteLocalAudio(bool enabled);
   bool IsMuteLocalAudio() const { return mute_local_audio_.load(); }
+  int SetAutoSwitchMicrophoneInput(bool enabled);
+  bool AutoSwitchMicrophoneInput() const { return auto_switch_microphone_input_.load(); }
 #ifdef _WIN32
   int SetCaptureAllAudioOutputs(bool enabled);
   bool IsCaptureAllAudioOutputsEnabled() const { return capture_all_audio_outputs_.load(); }
@@ -159,13 +166,15 @@ class ConfigCenter {
   int SetTrustedDevicesOnly(bool enabled);
   int SetSaveRemotePreviews(bool enabled);
   int SetPauseVideoWhenMinimized(bool enabled);
-  int SetUseRemoteCursor(bool enabled);
   int SetClipboardSyncEnabled(bool enabled);
   int SetDeviceClipboardSyncEnabled(const std::string& device, bool enabled);
   int SetWheelInverted(const std::string& device, bool inverted);
   std::optional<std::string> KeyboardMapping(const std::string& scope) const;
   int SetKeyboardMapping(const std::string& scope, std::optional<std::string> profile);
   int SetSwapMacosCtrlCmd(bool enabled);
+  const shortcuts::Settings& LocalShortcutSettings() const { return local_shortcuts_; }
+  shortcuts::Bindings LocalShortcuts() const { return local_shortcuts_.Active(); }
+  int SetLocalShortcuts(const shortcuts::Settings& settings);
 #ifdef _WIN32
   int SetGlobalKeyboardHook(bool enabled);
   bool IsGlobalKeyboardHookEnabled() const { return global_keyboard_hook_.load(); }
@@ -176,6 +185,7 @@ class ConfigCenter {
   int SetLastPresentedRelease(const std::string& version);
   int SetUpdatePreferences(bool download, bool install);
   int SetFileTransferSavePath(const std::string& path);
+  int SetConfirmFileTransferClose(bool enabled);
 
   // read config
 
@@ -216,8 +226,9 @@ class ConfigCenter {
   bool IsEnableAutostart() const;
   bool IsEnableDaemon() const;
   bool IsEnablePrivacyScreen() const;
+  bool IsPrivacyOnRemoteControl() const;
   bool IsPrivacyLocalUnlockAllowed() const;
-#if defined(_WIN32) || defined(__APPLE__)
+#if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   int SetPrivacyScreenMode(PrivacyScreenMode mode);
   PrivacyScreenMode GetPrivacyScreenMode() const { return privacy_screen_mode_.load(); }
 #else
@@ -228,6 +239,7 @@ class ConfigCenter {
   bool IsTrustedDevicesOnly() const;
   bool IsSaveRemotePreviews() const;
   bool IsPauseVideoWhenMinimized() const;
+  // Legacy default for DeskHub and devices without a toolbar preference.
   bool UseRemoteCursor() const { return use_remote_cursor_.load(); }
   bool IsClipboardSyncEnabled() const { return clipboard_sync_enabled_.load(); }
   bool IsDeviceClipboardSyncEnabled(const std::string& device) const;
@@ -241,6 +253,7 @@ class ConfigCenter {
   bool AutoDownloadUpdates() const { return auto_download_updates_; }
   bool AutoInstallUpdates() const { return auto_install_updates_; }
   std::string GetFileTransferSavePath() const;
+  bool ConfirmFileTransferClose() const { return confirm_file_transfer_close_; }
 
   int Load(LoadMode mode = LoadMode::RepairFile);
   int Save();
@@ -270,29 +283,50 @@ class ConfigCenter {
   LANGUAGE language_ = LANGUAGE::SYSTEM;
   std::atomic<ThemePreference> theme_preference_{ThemePreference::system};
   CONNECTION_MODE connection_mode_ = CONNECTION_MODE::DEVICE_ID;
+#if defined(QINGHE_ENTERPRISE)
+  bool enable_ip_direct_ = false;
+  std::atomic<bool> ip_direct_only_{false};
+#else
   bool enable_ip_direct_ = true;
   std::atomic<bool> ip_direct_only_{false};
+#endif
   std::atomic<bool> desktop_realtime_rate_control_{true};
   VIDEO_ENCODE_FORMAT video_encode_format_ = VIDEO_ENCODE_FORMAT::H265;
   TURN_MODE turn_mode_ = TURN_MODE::AUTO_UDP_TCP;
-  int direct_start_bitrate_bps_ = MiniRtcDefaultStartBitrateBps;
-  int relay_start_bitrate_bps_ = MiniRtcDefaultStartBitrateBps;
+  static constexpr int kDefaultDirectStartBitrateBps = 2'500'000;
+  static constexpr int kDefaultRelayStartBitrateBps = 1'500'000;
+  int direct_start_bitrate_bps_ = kDefaultDirectStartBitrateBps;
+  int relay_start_bitrate_bps_ = kDefaultRelayStartBitrateBps;
   static constexpr bool kDefaultDisableReceiverPaddingProbing = true;
   bool disable_receiver_padding_probing_ = kDefaultDisableReceiverPaddingProbing;
   mutable std::mutex proxy_mutex_;
   ProxySettings proxy_;
   std::vector<SignalServer> saved_servers_;
   bool server_list_valid_ = true;
+#if defined(QINGHE_ENTERPRISE)
+  std::string signal_server_host_ = enterprise::kQingHeSignalHost;
+  std::string signal_server_host_default_ = enterprise::kQingHeSignalHost;
+  int signal_server_port_ = enterprise::kQingHeSignalPort;
+  int server_port_default_ = enterprise::kQingHeSignalPort;
+  bool enable_self_hosted_ = true;
+#else
   std::string signal_server_host_ = "";
   std::string signal_server_host_default_ = "api.crossdesk.cn";
   int signal_server_port_ = 0;
   int server_port_default_ = 9099;
   bool enable_self_hosted_ = false;
+#endif
   bool enable_autostart_ = false;
   bool enable_daemon_ = false;
+#if defined(QINGHE_ENTERPRISE)
+  std::atomic<bool> enable_privacy_screen_{true};
+  std::atomic<bool> privacy_on_remote_control_{true};
+#else
   std::atomic<bool> enable_privacy_screen_{false};
+  std::atomic<bool> privacy_on_remote_control_{false};
+#endif
   std::atomic<bool> privacy_local_unlock_allowed_{true};
-#if defined(_WIN32) || defined(__APPLE__)
+#if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   std::atomic<PrivacyScreenMode> privacy_screen_mode_{kDefaultPrivacyScreenMode};
 #endif
 #ifdef __APPLE__
@@ -300,10 +334,15 @@ class ConfigCenter {
   std::atomic<bool> macos_immersive_fullscreen_{true};
 #endif
   std::atomic<bool> mute_local_audio_{false};
+  std::atomic<bool> auto_switch_microphone_input_{true};
 #ifdef _WIN32
   std::atomic<bool> capture_all_audio_outputs_{false};
 #endif
+#if defined(QINGHE_ENTERPRISE)
+  std::atomic<bool> lock_on_disconnect_{true};
+#else
   std::atomic<bool> lock_on_disconnect_{false};
+#endif
   std::atomic<KeepAwakeMode> keep_awake_{KeepAwakeMode::off};
   std::atomic<bool> roughtime_enabled_{false};
   std::atomic<bool> trusted_devices_only_{false};
@@ -312,6 +351,7 @@ class ConfigCenter {
   std::atomic<bool> use_remote_cursor_{true};
   std::atomic<bool> clipboard_sync_enabled_{true};
   std::atomic<bool> swap_macos_ctrl_cmd_{true};
+  shortcuts::Settings local_shortcuts_;
 #ifdef _WIN32
   std::atomic<bool> global_keyboard_hook_{true};
 #endif
@@ -324,6 +364,7 @@ class ConfigCenter {
   bool auto_download_updates_ = kDefaultAutoDownloadUpdates;
   bool auto_install_updates_ = false;
   std::string file_transfer_save_path_ = "";
+  bool confirm_file_transfer_close_ = true;
 };
 }  // namespace crossdesk
 #endif

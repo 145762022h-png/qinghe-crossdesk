@@ -963,6 +963,87 @@ bool Thumbnail::DecodeImage(const std::filesystem::path& image_path,
   return true;
 }
 
+bool Thumbnail::DecodeImageContain(const std::filesystem::path& image_path,
+                                   int max_width, int max_height,
+                                   std::vector<unsigned char>* rgba, int* width,
+                                   int* height) const {
+  if (!rgba || !width || !height || max_width <= 0 || max_height <= 0 ||
+      image_path.empty()) {
+    return false;
+  }
+  rgba->clear();
+  *width = *height = 0;
+
+  constexpr uint64_t kMaxImageBytes = 64u * 1024u * 1024u;
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(image_path, ec) || ec) return false;
+  const auto file_size = std::filesystem::file_size(image_path, ec);
+  if (ec || file_size == 0 || file_size > kMaxImageBytes) return false;
+
+  std::ifstream input(image_path, std::ios::binary);
+  if (!input) return false;
+  std::vector<unsigned char> encoded(static_cast<size_t>(file_size));
+  if (!input.read(reinterpret_cast<char*>(encoded.data()),
+                  static_cast<std::streamsize>(encoded.size()))) {
+    return false;
+  }
+
+  int source_width = 0, source_height = 0, channels = 0;
+  std::unique_lock lock(mutex_);
+  const std::unique_ptr<unsigned char, decltype(&stbi_image_free)> pixels(
+      stbi_load_from_memory(encoded.data(), static_cast<int>(encoded.size()),
+                            &source_width, &source_height, &channels, 4),
+      stbi_image_free);
+  lock.unlock();
+  if (!pixels || source_width <= 0 || source_height <= 0 ||
+      source_width > 16384 || source_height > 16384) {
+    return false;
+  }
+
+  const double scale =
+      std::min({1.0, double(max_width) / source_width,
+                double(max_height) / source_height});
+  const int output_width = std::max(1, int(std::lround(source_width * scale)));
+  const int output_height = std::max(1, int(std::lround(source_height * scale)));
+  const size_t output_area = size_t(output_width) * output_height;
+
+  if (output_width == source_width && output_height == source_height) {
+    rgba->assign(pixels.get(), pixels.get() + output_area * 4);
+    *width = output_width;
+    *height = output_height;
+    return true;
+  }
+
+  const size_t source_area = size_t(source_width) * source_height;
+  std::vector<uint8_t> source_planes(source_area * 4);
+  std::vector<uint8_t> output_planes(output_area * 4);
+  libyuv::SplitARGBPlane(pixels.get(), source_width * 4,
+                         source_planes.data(), source_width,
+                         source_planes.data() + source_area, source_width,
+                         source_planes.data() + source_area * 2, source_width,
+                         source_planes.data() + source_area * 3, source_width,
+                         source_width, source_height);
+  for (size_t channel = 0; channel < 4; ++channel) {
+    if (libyuv::ScalePlane(source_planes.data() + source_area * channel,
+                           source_width, source_width, source_height,
+                           output_planes.data() + output_area * channel,
+                           output_width, output_width, output_height,
+                           libyuv::kFilterBox) != 0) {
+      return false;
+    }
+  }
+  rgba->resize(output_area * 4);
+  libyuv::MergeARGBPlane(output_planes.data(), output_width,
+                         output_planes.data() + output_area, output_width,
+                         output_planes.data() + output_area * 2, output_width,
+                         output_planes.data() + output_area * 3, output_width,
+                         rgba->data(), output_width * 4,
+                         output_width, output_height);
+  *width = output_width;
+  *height = output_height;
+  return true;
+}
+
 bool Thumbnail::DeleteMetadata(const std::filesystem::path& path, bool legacy_password) {
   const auto id = path.stem().string();
   RecentConnection connection;

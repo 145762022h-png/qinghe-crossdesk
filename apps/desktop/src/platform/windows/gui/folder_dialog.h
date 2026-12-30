@@ -14,7 +14,11 @@
 
 namespace crossdesk {
 
-enum class WindowsPathKind { receive_folder, diagnostic_zip };
+enum class WindowsPathKind {
+  receive_folder,
+  diagnostic_zip,
+  privacy_wallpaper_image,
+};
 
 // Run on a dedicated STA thread. An empty path means the user cancelled.
 std::string ChooseWindowsPath(HWND owner, WindowsPathKind kind,

@@ -66,6 +66,31 @@ public class AppUpdateCheckerTest {
         assertEquals(3, f.replies.size()); assertTrue(f.checker.updateAvailable());
     }
 
+    private AppUpdatePackage parsePackage(String metadata, String base) {
+        String file = "qinghe-remote-android-arm64-v1.7.13-9-20261224.apk";
+        String manifest = "{" + metadata + "\"downloads\":{\"android-arm64\":{"
+                + "\"version\":\"1.7.13-9-20261224\",\"filename\":\"" + file
+                + "\",\"url\":\"" + base + file + "\",\"size\":12345,"
+                + "\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}}";
+        return AppUpdatePackage.fromManifest(manifest.getBytes(StandardCharsets.UTF_8), "1.7.13-9");
+    }
+
+    @Test public void parsesOptionalReleaseTextWithoutWeakeningPackageValidation() {
+        String base = "https://remote.4qi.cn/files/";
+        String metadata = "\"releaseName\":\"发布标题\",\"releaseNotes\":\"第一项\\n第二项\",";
+        AppUpdatePackage release = parsePackage(metadata, base);
+        assertNotNull(release);
+        assertEquals("发布标题", release.releaseName());
+        assertEquals("第一项\n第二项", release.releaseNotes());
+        for (String missing : new String[]{"", "\"releaseName\":null,\"releaseNotes\":42,"}) {
+            AppUpdatePackage fallback = parsePackage(missing, base);
+            assertNotNull(fallback);
+            assertEquals("", fallback.releaseName());
+            assertEquals("", fallback.releaseNotes());
+        }
+        assertNull(parsePackage(metadata, "https://example.org/files/"));
+    }
+
     @Test public void nativeParserSeparatesMobileFromDesktopAndInvalidMetadata() {
         byte[] manifest = "{\"latest_version\":\"99.0.0\",\"patch\":99,\"downloads\":{\"ios-arm64\":{\"version\":\"0.0.2\"},\"android-arm64\":{\"version\":\"1.6.0-2-20261002\"}}}".getBytes(StandardCharsets.UTF_8);
         assertEquals("1.6.0-2", NativeSession.nCheckMobileUpdate("1.6.0", manifest));

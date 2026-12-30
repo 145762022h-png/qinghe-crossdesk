@@ -59,9 +59,10 @@ bool VerifyStreamPopups(RenderTestPlatform& platform) {
   int selected_display = -1;
   stream->on_switch_display([&](int index) { selected_display = index; });
   int video_changes = 0;
-  stream->on_change_video_settings([&](int quality, int rate) {
+  stream->on_change_video_settings([&](int quality, int rate, int policy) {
     stream->set_video_quality_index(quality);
     stream->set_frame_rate_index(rate);
+    stream->set_adaptation_policy_index(policy);
     ++video_changes;
   });
   stream->on_select_file([&] { file_visible = true; });
@@ -75,7 +76,7 @@ bool VerifyStreamPopups(RenderTestPlatform& platform) {
   // New sessions start with only the logo. Reveal the toolbar through its
   // normal gesture before testing the buttons to the right of the logo.
   screen.Click(19, top + 19);
-  constexpr int file_x = 139, video_x = 203;
+  constexpr int file_x = 139, video_x = 203 + 32;
   for (int repeat = 0; repeat < 2; ++repeat) {
     screen.Click(124, top / 2, 4);
     if (!Check(selected_display == 1, "Title bar display selection must survive live refresh")) return false;
@@ -137,19 +138,19 @@ bool VerifyWorkbenchPopups(RenderTestPlatform& platform) {
   int selected_group = -1;
   main->on_recent_group_selected([&](int index) { selected_group = index; });
   screen.Settle();
-  const auto filter_closed = screen.Region(width - 170, 302, 140, 70);
-  screen.Click(width - 90, 276);
-  if (!Check(screen.Region(width - 170, 302, 140, 70) != filter_closed,
+  const auto filter_closed = screen.Region(width - 170, 342, 140, 70);
+  screen.Click(width - 97, 316);
+  if (!Check(screen.Region(width - 170, 342, 140, 70) != filter_closed,
              "Group filter must reveal its contents while the pointer stays on the trigger")) return false;
   screen.Key(slint::platform::key_codes::Escape);
-  if (!Check(screen.Region(width - 170, 302, 140, 70) == filter_closed,
+  if (!Check(screen.Region(width - 170, 342, 140, 70) == filter_closed,
              "Escape must dismiss the group filter")) return false;
-  screen.Click(width - 90, 276);
-  screen.Click(width - 90, 371, 4);
+  screen.Click(width - 97, 316);
+  screen.Click(width - 97, 411, 4);
   if (!Check(selected_group == 2 && main->get_recent_group_index() == 2,
              "Group selection must survive a held click")) return false;
-  screen.Click(width - 38, 20);
-  screen.Click(width - 78, 56, 4);
+  screen.Click(width - 37, 26);
+  screen.Click(width - 78, 68, 4);
   if (!Check(main->get_settings_open(), "Application menu must open settings on click")) return false;
   const float settings_y = (height - 446) / 2;
   screen.Click(width / 2 + 87, settings_y + 76, 4);
@@ -188,13 +189,13 @@ bool VerifyWorkbenchPopups(RenderTestPlatform& platform) {
   main->set_settings_session_active(false);
   screen.Click(width / 2 + 32, settings_y + 412);
   if (!Check(!main->get_settings_open(), "Settings Cancel must close the dialog immediately")) return false;
-  screen.Click(width - 38, 20);
-  screen.Click(width - 78, 86, 4);
+  screen.Click(width - 37, 26);
+  screen.Click(width - 78, 98, 4);
   if (!Check(main->get_messages_open(), "Messages must open directly from the application menu")) return false;
   screen.Key(slint::platform::key_codes::Escape);
   if (!Check(!main->get_messages_open(), "Escape must dismiss Messages")) return false;
-  screen.Click(width - 38, 20);
-  screen.Click(width - 78, 132, 4);
+  screen.Click(width - 37, 26);
+  screen.Click(width - 78, 144, 4);
   if (!Check(main->get_about_open(), "About must open directly from the application menu")) return false;
   screen.Key(slint::platform::key_codes::Escape);
   return Check(!main->get_about_open(), "Escape must dismiss About");
@@ -321,7 +322,86 @@ bool VerifyGalleryPopups(RenderTestPlatform& platform) {
   screen.Click(600, 55, 4);
   if (!Check(wall->get_gallery_adding(), "Add menu must open the device dialog")) return false;
   screen.Click(422, 421, 4);
-  return Check(!wall->get_gallery_adding(), "Add dialog Cancel must respond immediately");
+  if (!Check(!wall->get_gallery_adding(), "Add dialog Cancel must respond immediately")) return false;
+
+  crossdesk::ui::GalleryTile tile{};
+  tile.id = "123456789";
+  tile.connected = tile.has_frame = tile.online = true;
+  tile.view_only = false;
+  auto follower = tile;
+  follower.id = "987654321";
+  wall->set_gallery_tiles(std::make_shared<slint::VectorModel<crossdesk::ui::GalleryTile>>(
+      std::vector{tile, follower}));
+  wall->set_gallery_focused(tile);
+  screen.Settle();
+  wall->set_gallery_controlling(true);
+  wall->invoke_focus_gallery_video();
+  if (!Check(wall->get_gallery_video_focused(), "Single takeover must focus video immediately")) return false;
+  auto labels = std::make_shared<slint::VectorModel<slint::SharedString>>(
+      std::vector<slint::SharedString>{"DISPLAY1", "DISPLAY2"});
+  wall->set_gallery_focused_displays(labels);
+  std::vector<std::string> switches;
+  wall->on_gallery_action([&](slint::SharedString action, slint::SharedString value) {
+    if (std::string(action) == "switch-display") switches.emplace_back(value);
+  });
+  screen.Settle();
+  constexpr float display_x = 545;
+  screen.Click(display_x, 24);
+  if (!Check(switches == std::vector<std::string>{"1"}, "DeskHub dual display must switch directly")) return false;
+  const slint::LogicalPosition toggle({display_x, 24});
+  wall->window().dispatch_pointer_press_event(toggle, slint::PointerEventButton::Right);
+  wall->window().dispatch_pointer_release_event(toggle, slint::PointerEventButton::Right);
+  screen.Settle();
+  if (!Check(!wall->get_gallery_video_focused(), "DeskHub right click must open the dual display menu")) return false;
+  screen.Key(slint::platform::key_codes::Escape);
+  if (!Check(wall->get_gallery_video_focused() && switches.size() == 1,
+             "Escape must restore video focus without switching")) return false;
+  wall->set_gallery_focused_display_switching(true);
+  screen.Click(display_x, 24);
+  if (!Check(switches.size() == 1 && !wall->get_gallery_video_focused(),
+             "DeskHub must pause input and ignore repeat requests during a switch")) return false;
+  wall->set_gallery_focused_display_switching(false);
+  wall->set_gallery_focused_display_index(1);
+  labels->set_vector({"DISPLAY1", "DISPLAY2", "DISPLAY3"});
+  screen.Settle();
+  screen.Click(display_x, 24);
+  if (!Check(!wall->get_gallery_video_focused(), "DeskHub menu must keep keys local")) return false;
+  screen.Click(display_x, 126);
+  if (!Check(switches == std::vector<std::string>{"1", "2"} && wall->get_gallery_video_focused(),
+             "DeskHub menu must select a display and restore video focus")) return false;
+  labels->set_vector({"DISPLAY1", "DISPLAY2"});
+  // Switching modes can coalesce the controlling property changes into one tick.
+  wall->set_gallery_controlling(false);
+  wall->set_gallery_group_count(3);
+  wall->set_gallery_group_controlling(true);
+  wall->set_gallery_controlling(true);
+  wall->invoke_focus_gallery_video();
+  screen.Settle();
+  screen.Click(display_x, 24);
+  if (!Check(switches.size() == 2 && wall->get_gallery_group_controlling(),
+             "Group control must disable display switching")) return false;
+  screen.Click(8, 300);
+  if (!Check(wall->get_gallery_video_focused(), "Wall background must not steal group focus")) return false;
+  const auto active = screen.Region(30, 8, 700, 32);
+  // Give a genuine local FocusScope the keyboard, rather than just faking a paused badge.
+  int keys = 0;
+  wall->on_gallery_key([&](slint::SharedString, bool, bool, bool, bool, bool) { ++keys; });
+  screen.Click(450, 163);  // The rail divider at the default preview height.
+  screen.Key("x");
+  if (!Check(!wall->get_gallery_video_focused() && keys == 0, "Divider input must stay local")) return false;
+  wall->set_gallery_control_paused(true);
+  screen.Settle();
+  if (!Check(screen.Region(30, 8, 700, 32) != active, "Paused group must have a distinct badge")) return false;
+  int downs = 0;
+  wall->on_gallery_pointer([&](slint::PointerEventButton, slint::PointerEventKind kind, float, float) {
+    if (kind == slint::PointerEventKind::Down) ++downs;
+  });
+  screen.Click(450, 300);
+  if (!Check(downs == 1 && wall->get_gallery_video_focused(),
+             "First paused video click must reach the controller exactly once")) return false;
+  wall->set_gallery_control_paused(false);
+  screen.Key("x");
+  return Check(keys == 2, "Refocused video must receive one key press and release");
 }
 
 bool VerifyUpdateRecovery(RenderTestPlatform& platform) {

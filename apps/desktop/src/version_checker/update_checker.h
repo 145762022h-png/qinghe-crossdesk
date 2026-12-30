@@ -29,7 +29,8 @@ class UpdateChecker {
   enum class Status { Idle, Checking, UpToDate, Available, Failed, CertificateError };
 
   explicit UpdateChecker(std::string current_version,
-                         Fetch fetch = CheckUpdate);
+                         Fetch fetch = CheckUpdate,
+                         std::chrono::seconds check_interval = std::chrono::hours(6));
   ~UpdateChecker();
 
   // Manual requests bypass the schedule, but share an already running check.
@@ -39,6 +40,7 @@ class UpdateChecker {
   bool Poll(TimePoint now = Clock::now());
   void Stop();
 
+  bool CheckOnRestore(TimePoint now = Clock::now());
   Status status() const { return status_; }
   bool update_available() const { return update_available_; }
   const std::optional<VersionInfo>& latest() const { return latest_; }
@@ -50,6 +52,8 @@ class UpdateChecker {
   Fetch fetch_;
   std::future<UpdateCheckResult> pending_;
   std::optional<VersionInfo> latest_;
+  const std::chrono::seconds check_interval_;
+  std::optional<TimePoint> last_check_;
   TimePoint next_check_{};
   Status status_ = Status::Idle;
   unsigned int failures_ = 0;

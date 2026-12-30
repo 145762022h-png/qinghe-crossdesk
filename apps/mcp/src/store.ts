@@ -21,14 +21,16 @@ import {
   parse,
   token,
   unlockPassword,
+  lanEndpoint,
+  lanFingerprint,
   type Data,
 } from "./common.js";
 
-const deviceSchema = z.strictObject({
+// One malformed address accepted by an older release must not prevent startup
+// or access to other devices. Sessions checks it again before connecting.
+const storedHost = host.or(z.string().max(253).regex(/^[a-zA-Z0-9.:-]+$/));
+const commonDevice = {
   alias,
-  device_id: z.string().regex(/^\d{9}$/),
-  server: host,
-  port: z.int().min(1).max(65535),
   invert_wheel: z.boolean().optional(),
   authorization: mode.optional(),
   credential: z.enum(["keyring", "environment"]).optional(),
@@ -38,18 +40,43 @@ const deviceSchema = z.strictObject({
     .optional(),
   unlock_credential: z.enum(["keyring", "environment"]).optional(),
   unlock_environment_variable: z.string().regex(/^[A-Z][A-Z0-9_]{0,127}$/).optional(),
+};
+// Old records have no "transport" field and remain ID devices.
+const idDeviceSchema = z.strictObject({
+  transport: z.literal("id").default("id"),
+  ...commonDevice,
+  device_id: z.string().regex(/^\d{9}$/),
+  server: host,
+  port: z.int().min(1).max(65535),
 });
+// LAN ports are part of the canonical endpoint, separate from signaling.
+const lanDeviceSchema = z.strictObject({
+  transport: z.literal("lan"),
+  ...commonDevice,
+  endpoint: lanEndpoint,
+  expected_key: lanFingerprint.optional(),
+});
+const deviceSchema = z.union([lanDeviceSchema, idDeviceSchema]);
 export type Device = z.infer<typeof deviceSchema>;
-// One malformed address accepted by an older release must not prevent startup
-// or access to other devices. Sessions checks it again before connecting.
-const storedHost = host.or(z.string().max(253).regex(/^[a-zA-Z0-9.:-]+$/));
+export type LanDevice = z.infer<typeof lanDeviceSchema>;
+export function lanAlias(endpoint: string): string {
+  const name = endpoint.replace(/[\[\]]/g, "").replace(/[^a-zA-Z0-9_.-]/g, "-");
+  if (name.length <= 80) return name;
+  const suffix = createHash("sha256").update(endpoint).digest("hex").slice(0, 12);
+  return name.slice(0, 67) + "-" + suffix;
+}
+export function sameDeviceTarget(a: Device, b: Device): boolean {
+  if (a.transport === "lan")
+    return b.transport === "lan" && a.endpoint === b.endpoint && a.expected_key === b.expected_key;
+  return b.transport === "id" && a.device_id === b.device_id && a.server === b.server && a.port === b.port;
+}
 const configSchema = z.strictObject({
   version: z.literal(1),
   panel: panel.default("auto"),
   video: videoOptions.prefault({}),
   server: storedHost.default("api.crossdesk.cn"),
   port: z.int().min(1).max(65535).default(9099),
-  devices: z.array(deviceSchema.extend({ server: storedHost })).max(256),
+  devices: z.array(z.union([lanDeviceSchema, idDeviceSchema.extend({ server: storedHost })])).max(256),
 });
 export type Config = z.infer<typeof configSchema>;
 export class DeviceStore {
@@ -62,9 +89,13 @@ export class DeviceStore {
     this.file = join(this.directory, "devices.json");
   }
   async initialize() {
-    await mkdir(this.directory, { recursive: true, mode: 0o700 });
-    if (process.platform !== "win32") await chmod(this.directory, 0o700);
-    await mkdir(join(this.directory, "logs"), { recursive: true, mode: 0o700 });
+    try {
+      await mkdir(this.directory, { recursive: true, mode: 0o700 });
+      if (process.platform !== "win32") await chmod(this.directory, 0o700);
+      await mkdir(join(this.directory, "logs"), { recursive: true, mode: 0o700 });
+    } catch {
+      throw new Failure("CONFIG_DIR_NOT_WRITABLE");
+    }
   }
   async config(): Promise<Config> {
     try {
@@ -78,9 +109,10 @@ export class DeviceStore {
   async list(): Promise<Data[]> {
     return (await this.config()).devices.map((d) => ({
       device_alias: d.alias,
-      device_id: d.device_id,
-      server: d.server,
-      port: d.port,
+      transport: d.transport,
+      ...(d.transport === "lan"
+        ? { endpoint: d.endpoint, peer_fingerprint: d.expected_key }
+        : { device_id: d.device_id, server: d.server, port: d.port }),
       authorization: d.authorization ?? "none",
       credential_provider: d.credential ?? "none",
       unlock_credential_provider: d.unlock_credential ?? "none",
@@ -92,21 +124,30 @@ export class DeviceStore {
     return d;
   }
   private account(d: Device, purpose: "connection" | "unlock") {
-    const identity = [this.directory, d.server, d.port, d.device_id];
+    // Keep the legacy ID identity array byte-for-byte; LAN entries use their own
+    // namespace so existing saved ID credentials keep resolving after upgrade.
+    const identity = d.transport === "lan"
+      ? ["lan", this.directory, d.endpoint]
+      : [this.directory, d.server, d.port, d.device_id];
     if (purpose === "unlock") identity.push("unlock");
     return createHash("sha256")
       .update(JSON.stringify(identity))
       .digest("hex");
   }
-  private async entry(d: Device, purpose: "connection" | "unlock" = "connection") {
+  private async entry(account: string) {
     try {
       const { AsyncEntry } = await import("@napi-rs/keyring");
-      return new AsyncEntry("crossdesk-mcp", this.account(d, purpose), {
+      return new AsyncEntry("crossdesk-mcp", account, {
         linux: { store: "secret-service" },
       });
     } catch {
       throw new Failure("CREDENTIAL_STORE_UNAVAILABLE");
     }
+  }
+  async checkKeyring() {
+    // Probe a fresh account without reading or writing any device credentials.
+    const entry = await this.entry(`doctor-${token()}`);
+    await entry.getPassword(AbortSignal.timeout(2000));
   }
   async password(d: Device, purpose: "connection" | "unlock" = "connection"): Promise<string> {
     const provider = purpose === "unlock" ? d.unlock_credential : d.credential;
@@ -117,7 +158,7 @@ export class DeviceStore {
       if (secret !== undefined) return secret;
     } else if (provider === "keyring") {
       try {
-        const secret = await (await this.entry(d, purpose)).getPassword();
+        const secret = await (await this.entry(this.account(d, purpose))).getPassword();
         if (secret !== null) return secret;
       } catch {
         throw new Failure("CREDENTIAL_STORE_UNAVAILABLE");
@@ -141,8 +182,7 @@ export class DeviceStore {
     const release = await this.lock("config");
     try {
       const config = await this.config();
-      const saved = config.devices.find(item => item.alias === d.alias && item.device_id === d.device_id &&
-        item.server === d.server && item.port === d.port);
+      const saved = config.devices.find(item => item.alias === d.alias && sameDeviceTarget(item, d));
       // Unsaved connections keep their preference only for the active session.
       if (!saved || !!saved.invert_wheel === inverted) return;
       if (inverted) saved.invert_wheel = true;
@@ -160,13 +200,19 @@ export class DeviceStore {
     try {
       const config = await this.config();
       const previous = config.devices.find((item) => item.alias === d.alias);
-      if (
-        previous &&
-        (previous.device_id !== d.device_id ||
-          previous.server !== d.server ||
-          previous.port !== d.port)
-      )
+      // A user can reauthorize an unpinned domain with a freshly entered
+      // password. Never replace an existing pin or inherit unverified secrets.
+      const enroll = update === "device" && previous?.transport === "lan" &&
+        d.transport === "lan" && d.endpoint === previous.endpoint &&
+        !previous.expected_key && !!d.expected_key;
+      if (previous && !enroll && !sameDeviceTarget(previous, d))
         throw new Failure("DEVICE_ALIAS_CONFLICT");
+      if (enroll) {
+        delete d.credential;
+        delete d.environment_variable;
+        delete d.unlock_credential;
+        delete d.unlock_environment_variable;
+      }
       if (update === "unlock") {
         if (!previous) throw new Failure("SAVE_DEVICE_REQUIRED");
         d = { ...previous };
@@ -177,7 +223,7 @@ export class DeviceStore {
         delete d.environment_variable;
       }
       // Keep separately configured system credentials when updating connection settings.
-      if (previous && !d.unlock_credential) {
+      if (previous && !enroll && !d.unlock_credential) {
         d.unlock_credential = previous.unlock_credential;
         d.unlock_environment_variable = previous.unlock_environment_variable;
       }
@@ -192,7 +238,7 @@ export class DeviceStore {
       parse(configSchema, config);
       const saveSecret = async (purpose: "connection" | "unlock", secret: string) => {
         try {
-          const entry = await this.entry(d, purpose);
+          const entry = await this.entry(this.account(d, purpose));
           const previous = await entry.getPassword();
           restore.push(() => previous === null ? entry.deletePassword() : entry.setPassword(previous));
           await entry.setPassword(secret);

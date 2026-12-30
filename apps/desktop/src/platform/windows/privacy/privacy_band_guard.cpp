@@ -9,6 +9,8 @@
 #include <objbase.h>
 
 #include <algorithm>
+#include <atomic>
+#include <cwchar>
 #include <iterator>
 #include <new>
 
@@ -17,9 +19,50 @@
 
 namespace crossdesk {
 namespace {
-PrivacyCoverStyle CoverStyle(const PrivacyScreenText& text) {
-  if (text.black_screen) return PrivacyCoverStyle::black;
-  return text.allow_local_unlock ? PrivacyCoverStyle::unlock_hint : PrivacyCoverStyle::branded;
+LONG CoverStyle(const PrivacyScreenText& text) {
+  if (text.black_screen) return static_cast<LONG>(PrivacyCoverStyle::black);
+  if (!text.unlock_shortcut) return static_cast<LONG>(PrivacyCoverStyle::branded);
+  return MAKELONG(PrivacyCoverStyle::unlock_hint, text.unlock_shortcut);
+}
+
+void EncodeWallpaperPath(const std::string& utf8, wchar_t (&dest)[520]) {
+  dest[0] = L'\0';
+  if (utf8.empty()) return;
+  const int written = MultiByteToWideChar(
+      CP_UTF8, MB_ERR_INVALID_CHARS, utf8.c_str(), -1, dest,
+      static_cast<int>(std::size(dest)));
+  if (written <= 0) {
+    dest[0] = L'\0';
+  }
+}
+
+bool WallpaperConfigChanged(const PrivacyBandShared& shared,
+                            const PrivacyScreenText& text) {
+  const LONG enabled = text.wallpaper_enabled ? 1 : 0;
+  const LONG fit = std::clamp(text.wallpaper_fit, 0, 3);
+  const LONG show_branding = text.wallpaper_show_branding ? 1 : 0;
+  const LONG show_unlock_hint = text.wallpaper_show_unlock_hint ? 1 : 0;
+  if (shared.wallpaper_enabled != enabled || shared.wallpaper_fit != fit ||
+      shared.wallpaper_show_branding != show_branding ||
+      shared.wallpaper_show_unlock_hint != show_unlock_hint) {
+    return true;
+  }
+  wchar_t encoded[520]{};
+  EncodeWallpaperPath(text.wallpaper_image_path, encoded);
+  return wcscmp(shared.wallpaper_image_path, encoded) != 0;
+}
+
+void WriteWallpaperToShared(PrivacyBandShared& shared,
+                            const PrivacyScreenText& text) {
+  InterlockedIncrement(&shared.wallpaper_seq);
+  std::atomic_thread_fence(std::memory_order_acq_rel);
+  shared.wallpaper_enabled = text.wallpaper_enabled ? 1 : 0;
+  shared.wallpaper_fit = std::clamp(text.wallpaper_fit, 0, 3);
+  shared.wallpaper_show_branding = text.wallpaper_show_branding ? 1 : 0;
+  shared.wallpaper_show_unlock_hint = text.wallpaper_show_unlock_hint ? 1 : 0;
+  EncodeWallpaperPath(text.wallpaper_image_path, shared.wallpaper_image_path);
+  std::atomic_thread_fence(std::memory_order_acq_rel);
+  InterlockedIncrement(&shared.wallpaper_seq);
 }
 
 struct ScopedHandle {
@@ -162,7 +205,8 @@ bool PrivacyBandGuard::Start(const PrivacyScreenText& text,
                            text.locked_hint.c_str(), -1, shared_->locked_hint,
                            static_cast<int>(std::size(shared_->locked_hint))))
     return Failed("Encode locked privacy screen text", error);
-  shared_->cover_style = static_cast<LONG>(CoverStyle(text));
+  shared_->cover_style = CoverStyle(text);
+  WriteWallpaperToShared(*shared_, text);
   shared_->parent_pid = GetCurrentProcessId();
   HANDLE handles[] = {parent.value, stop_, ready_, mapping_};
   std::wstring bootstrap;
@@ -316,8 +360,15 @@ bool PrivacyBandGuard::Windows(std::vector<PrivacyBandWindow>& windows,
 }
 
 void PrivacyBandGuard::UpdateCoverStyle(const PrivacyScreenText& text) {
-  const LONG style = static_cast<LONG>(CoverStyle(text));
-  if (!shared_ || InterlockedExchange(&shared_->cover_style, style) == style) return;
+  if (!shared_) return;
+  const LONG style = CoverStyle(text);
+  const bool style_changed =
+      InterlockedExchange(&shared_->cover_style, style) != style;
+  const bool wallpaper_changed = WallpaperConfigChanged(*shared_, text);
+  if (wallpaper_changed) {
+    WriteWallpaperToShared(*shared_, text);
+  }
+  if (!style_changed && !wallpaper_changed) return;
   std::vector<PrivacyBandWindow> windows;
   std::string error;
   if (Windows(windows, error))

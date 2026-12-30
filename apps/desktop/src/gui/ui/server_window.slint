@@ -7,6 +7,7 @@ import { ButtonStyle } from "common.slint";
 export struct ControllerEntry {
     remote-id: string,
     display-name: string,
+    input-only: bool,
 }
 
 export global ServerStrings {
@@ -105,7 +106,7 @@ export component ServerPanel inherits Rectangle {
     in property <string> current-file-name;
     in property <string> file-size-text;
     in-out property <bool> confirming-disconnect: false;
-    private property <length> footer-height: send-file.width + disconnect-all.width + 6px > 205px ? 62px : 28px;
+    private property <length> footer-height: send-file.visible && send-file.width + disconnect-all.width + 6px > 205px ? 62px : 28px;
     private property <length> confirmation-space: root.controllers.length > 1 ? 6px + confirmation.preferred-height : 0px;
     private property <string> hovered-name;
     private property <length> tooltip-y;
@@ -149,7 +150,7 @@ export component ServerPanel inherits Rectangle {
                             border-radius: 7px; outline-color: index == root.selected-controller ? UiSurface.focus : UiSurface.edge;
                             if index == root.selected-controller: Rectangle {
                                 x: 3px; y: 3px; width: 7px; height: 7px; border-radius: 4px;
-                                background: UiTheme.pick(#2463c7, UiSurface.focus);
+                                background: UiSurface.focus;
                             }
                         }
                         name := Text {
@@ -199,6 +200,9 @@ export component ServerPanel inherits Rectangle {
             footer := Rectangle {
                 x: 10px; y: list.y + list.height + 8px; width: parent.width - 20px; height: root.footer-height;
                 send-file := SessionButton {
+                    visible: root.confirming-disconnect || (root.selected-controller >= 0
+                        && root.selected-controller < root.controllers.length
+                        && !root.controllers[root.selected-controller].input-only);
                     x: root.footer-height > 28px ? parent.width - self.width : disconnect-all.x - self.width - 6px;
                     y: 0px;
                     text: ServerStrings.send-file;
@@ -227,7 +231,7 @@ export component ServerPanel inherits Rectangle {
                 x: 10px; y: root.height - 62px; width: parent.width - 20px; height: 52px; spacing: 2px;
                 Text { text: root.current-file-name; color: UiTheme.secondary-text(#596575); font-size: 11px; overflow: elide; }
                 Text { text: root.file-size-text; color: UiTheme.secondary-text(#596575); font-size: 11px; overflow: elide; }
-                Text { text: round(root.file-progress * 100) + "%  " + root.file-progress-text; color: UiTheme.accent-text(#2463c7); font-size: 11px; overflow: elide; }
+                Text { text: round(root.file-progress * 100) + "%  " + root.file-progress-text; color: UiSurface.focus; font-size: 11px; overflow: elide; }
             }
         }
         // Draw outside the scrolling list so its last row can reveal its name.

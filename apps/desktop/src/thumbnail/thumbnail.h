@@ -104,6 +104,12 @@ class Thumbnail {
                    std::vector<unsigned char>* rgba, int* width,
                    int* height) const;
 
+  // Preserve the full image aspect ratio (no crop, no upscale). Unicode-safe.
+  bool DecodeImageContain(const std::filesystem::path& image_path,
+                          int max_width, int max_height,
+                          std::vector<unsigned char>* rgba, int* width,
+                          int* height) const;
+
   enum class PasswordEditResult { Saved, MissingFingerprint, Failed };
   PasswordEditResult EditConnectionPassword(const std::string& id, const std::string& password);
   std::string UnlockHistoryKey(const std::string& id) const;

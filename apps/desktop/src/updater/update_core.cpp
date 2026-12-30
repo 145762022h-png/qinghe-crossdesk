@@ -46,8 +46,13 @@ std::vector<unsigned char> Unhex(const std::string& value, std::size_t size) {
 std::string ExpectedFilename(const std::string& platform, const std::string& version) {
   if (version.empty() || version.find_first_not_of("0123456789.-") != std::string::npos)
     throw std::runtime_error("Invalid release filename version");
+#if defined(QINGHE_ENTERPRISE)
+  if (platform == "windows-x64") return "qinghe-remote-win64-v" + version + ".exe";
+  if (platform == "windows-x86") return "qinghe-remote-win32-v" + version + ".exe";
+#else
   if (platform == "windows-x64") return "crossdesk-win-x64-v" + version + ".exe";
   if (platform == "windows-x86") return "crossdesk-win-x86-v" + version + ".exe";
+#endif
   if (platform == "windows-x64-portable")
     return "crossdesk-win-x64-portable-v" + version + ".zip";
   if (platform == "windows-x86-portable")
@@ -64,7 +69,13 @@ std::string ExpectedFilename(const std::string& platform, const std::string& ver
 }
 }  // namespace
 
-std::string PublicKey() { return CROSSDESK_UPDATE_PUBLIC_KEY; }
+std::string PublicKey() {
+  std::string key = CROSSDESK_UPDATE_PUBLIC_KEY;
+#if defined(QINGHE_ENTERPRISE)
+  if (key.empty()) return enterprise::kQingHeUpdatePublicKey;
+#endif
+  return key;
+}
 std::string BuildVersion() { return CROSSDESK_VERSION; }
 std::string PathUtf8(const fs::path& path) { return path.u8string(); }
 
@@ -149,7 +160,11 @@ std::string DownloadUrl(const std::string& manifest, const std::string& platform
     if (download.at("version") == version && download.at("filename") == filename &&
         download.at("url") == url) return url;
   } catch (const std::exception&) {}
+#if defined(QINGHE_ENTERPRISE)
+  return enterprise::kQingHeWebsiteUrl;
+#else
   return "https://crossdesk.cn";
+#endif
 }
 
 std::string SignedDownload(const std::string& manifest, const std::string& platform) {

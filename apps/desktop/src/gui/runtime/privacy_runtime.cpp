@@ -6,12 +6,17 @@
  * Copyright (c) 2026 by DI JUNKUN, All Rights Reserved.
  */
 
+#include <algorithm>
 #include <cstring>
 #include <shared_mutex>
 
 #include "rd_log.h"
 #include "localization.h"
 #include "runtime/gui_runtime.h"
+#ifdef _WIN32
+#include "common/filesystem_utf8.h"
+#include "platform/path_backend.h"
+#endif
 
 namespace crossdesk {
 
@@ -60,6 +65,7 @@ void GuiRuntime::ApplyPrivacyAdmission(bool automatic_enable) {
 
 #ifdef _WIN32
 bool GuiRuntime::WaitingForPrivacyDisplay() {
+  if (virtual_follow_.Transitioning()) return true;
   if (unattended_host_) {
     if (!local_gui_ready_) return false;
     // The frontend owns the guard. Allow its mirrored admission to catch up
@@ -106,15 +112,52 @@ void GuiRuntime::QueuePrivacyCommand(const std::string& remote_id,
   privacy_commands_.emplace_back(remote_id, command);
 }
 
+#ifdef _WIN32
+void GuiRuntime::ReloadPrivacyWallpaperConfig() {
+  const auto exe_dir = platform::GetExecutableDirectory();
+  const auto cache_dir =
+      path_manager_ ? path_manager_->GetCachePath() : std::filesystem::path{};
+  const auto loaded = LoadPrivacyWallpaperConfig(cache_dir, exe_dir);
+  std::lock_guard lock(privacy_wallpaper_mutex_);
+  privacy_wallpaper_config_ = loaded;
+}
+
+void GuiRuntime::SetPrivacyWallpaperConfig(const PrivacyWallpaperConfig& config) {
+  std::lock_guard lock(privacy_wallpaper_mutex_);
+  privacy_wallpaper_config_ = config;
+}
+
+PrivacyWallpaperConfig GuiRuntime::GetPrivacyWallpaperConfig() const {
+  std::lock_guard lock(privacy_wallpaper_mutex_);
+  return privacy_wallpaper_config_;
+}
+#endif
+
 void GuiRuntime::SyncPrivacyScreenSettings() {
   const int language = localization::detail::ClampLanguageIndex(
       static_cast<int>(config_center_->GetLanguage()));
   const auto mode = config_center_->GetPrivacyScreenMode();
-  privacy_.SetText({localization::privacy_screen_unlock_hint[language],
-                    localization::privacy_screen_locked_hint[language],
-                    config_center_->IsPrivacyLocalUnlockAllowed(),
-                    mode == PrivacyScreenMode::black,
-                    mode == PrivacyScreenMode::display_off});
+  PrivacyScreenText text{localization::privacy_screen_unlock_hint[language],
+                         localization::privacy_screen_locked_hint[language],
+                         config_center_->IsPrivacyLocalUnlockAllowed()
+                             ? config_center_->LocalShortcuts()[shortcuts::PrivacyUnlock] : 0,
+                         mode == PrivacyScreenMode::black,
+                         mode == PrivacyScreenMode::display_off};
+#ifdef _WIN32
+  PrivacyWallpaperConfig wallpaper;
+  {
+    std::lock_guard lock(privacy_wallpaper_mutex_);
+    wallpaper = privacy_wallpaper_config_;
+  }
+  const auto exe_dir = platform::GetExecutableDirectory();
+  const auto resolved = ResolvePrivacyWallpaperImagePath(wallpaper.image_path, exe_dir);
+  text.wallpaper_enabled = wallpaper.enabled;
+  text.wallpaper_image_path = resolved.empty() ? std::string{} : PathToUtf8(resolved);
+  text.wallpaper_fit = std::clamp(static_cast<int>(wallpaper.fit), 0, 3);
+  text.wallpaper_show_branding = wallpaper.show_branding;
+  text.wallpaper_show_unlock_hint = wallpaper.show_unlock_hint;
+#endif
+  privacy_.SetText(text);
 }
 
 void GuiRuntime::HandlePrivacy() {

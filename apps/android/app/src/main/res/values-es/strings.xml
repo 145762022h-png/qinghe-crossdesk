@@ -5,17 +5,19 @@
     <string name="text_484092c739e4a3f9" formatted="false">"Según el sistema"</string>
     <string name="text_300cb577254eaa90" formatted="false">"Claro"</string>
     <string name="text_29edc1452effafa6" formatted="false">"Oscuro"</string>
+    <string name="text_2613ef239f44ce59" formatted="false">"Usar el área de la cámara frontal"</string>
     <string name="text_001b6984b9c4a055" formatted="false">"Activar imagen en imagen al cambiar de aplicación"</string>
     <string name="text_6d6d42a095b85441" formatted="false">"Reasignación de teclas físicas"</string>
     <string name="text_176b1211c8266faa" formatted="false">"Ctrl derecho como Win remoto"</string>
     <string name="text_24e36f654faffb9c" formatted="false">"Alt+Bloq Mayús como Alt+Tab remoto"</string>
+    <string name="text_50d535f74dfbb0a6" formatted="false">"Botón Atrás del ratón como clic derecho remoto"</string>
     <string name="text_b0fe210aea1da5ec" formatted="false">"Solo se reasignan las teclas físicas que recibe la app durante el control remoto en primer plano. No se interceptan las teclas reservadas del sistema. El bloqueo de mayúsculas local aún puede cambiar."</string>
     <string name="text_58b6df1059088699" formatted="false">" · Completado"</string>
     <string name="text_53af552fb3af7f6e" formatted="false">" Transferencia fallida"</string>
     <string name="text_23ebae95d26dfe5e" formatted="false">" dispositivos"</string>
     <string name="text_a7f4dfd234a43b16" formatted="false">" Artículo · "</string>
     <string name="text_2c894057fc526576" formatted="false">" elementos no leídos"</string>
-    <string name="text_d0ac753c6681e578" formatted="false">"Conexión remota CrossDesk"</string>
+    <string name="text_d0ac753c6681e578" formatted="false">"Conexión remota 清禾远控"</string>
     <string name="text_0991c6fc1de4ffd6" formatted="false">"GNU GPL versión 3"</string>
     <string name="text_5ae7dc4079223967" formatted="false">"Aviso OpenFEC"</string>
     <string name="text_69ad29820a259526" formatted="false">"Licencia y fuente OpenFEC"</string>
@@ -30,6 +32,7 @@
     <string name="text_eb4236fe6a926a5a" formatted="false">"Tire hacia abajo para actualizar"</string>
     <string name="text_37772187ab854191" formatted="false">"Tasa de pérdidas"</string>
     <string name="text_a567bdaa11367f26" formatted="false">"Media"</string>
+    <string name="text_e6ff95a9fe6acc7f" formatted="false">"Da prioridad a mantener la imagen fluida y reducirá la resolución de manera más agresiva cuando el ancho de banda o la presión de codificación sean altos."</string>
     <string name="text_aa9e366f68d3d097" formatted="false">"Baja"</string>
     <string name="text_f03d03eb35e3330c" formatted="false">"Usando un servidor personalizado"</string>
     <string name="text_2e9f4819e064ce12" formatted="false">"Guardar contraseña"</string>
@@ -41,13 +44,14 @@
     <string name="text_789f22a8b1b34797" formatted="false">"Error al cargar el anuncio, inténtelo de nuevo."</string>
     <string name="text_00554b17c432937e" formatted="false">"Detalles del anuncio"</string>
     <string name="text_2428420e407fe2e8" formatted="false">"totales "</string>
-    <string name="text_d977c7568cc5201e" formatted="false">"Total de elementos {0}· Elementos no leídos {1}"</string>
+    <string name="text_d977c7568cc5201e" formatted="false">"Total de elementos {0} · Elementos no leídos {1}"</string>
     <string name="text_52d25a9e30ba94f1" formatted="false">"Acerca de"</string>
-    <string name="text_459c1e980c1c8ce2" formatted="false">"Acerca de CrossDesk"</string>
+    <string name="text_459c1e980c1c8ce2" formatted="false">"Acerca de 清禾远控"</string>
     <string name="text_390a95b65eb33052" formatted="false">"Acerca de, hay una nueva versión."</string>
     <string name="text_3fd47edce45b3603" formatted="false">"Cerrar"</string>
     <string name="text_56a18c93e12fdc4e" formatted="false">"Cerrar barra de control"</string>
     <string name="text_4eb0565cc4658d7f" formatted="false">"Desactivar la pantalla de privacidad"</string>
+    <string name="text_7d466b69be42fc43" formatted="false">"Equilibra la claridad y la suavidad, reduciendo solo gradualmente la resolución bajo presión constante."</string>
     <string name="text_b92421822c213c2b" formatted="false">"Resolución"</string>
     <string name="text_2f9daa828907b93f" formatted="false">"Eliminar"</string>
     <string name="text_0e46cdb3442edfba" formatted="false">"Eliminar anuncio"</string>
@@ -56,7 +60,7 @@
     <string name="text_33e7584cd5c252d7" formatted="false">"Actualizar anuncio"</string>
     <string name="text_8c10e2c1728ddf8e" formatted="false">"Portapapeles"</string>
     <string name="text_942ec7468150ec6c" formatted="false">"Sincronizar texto automáticamente en ambos sentidos"</string>
-    <string name="text_90d6c18906df36df" formatted="false">"Solo en esta sesión. Al volver a la app, el texto recién copiado se envía al equipo remoto. El texto que copies allí reemplaza el contenido del portapapeles local."</string>
+    <string name="text_1c05562d6aaf79e2" formatted="false">"Activado de forma predeterminada. Al volver a la app, el texto recién copiado se envía al equipo remoto. El texto que copies allí reemplaza el contenido del portapapeles local."</string>
     <string name="text_517405bc78cc0f2f" formatted="false">"No hay texto en el portapapeles"</string>
     <string name="text_4927a53bcc886afb" formatted="false">"Cargando…"</string>
     <string name="text_af90a08fec8ee28d" formatted="false">"Cargar más"</string>
@@ -77,11 +81,12 @@
     <string name="text_d96a21463557171d" formatted="false">"No se pudo iniciar el mantenimiento en segundo plano. Mantenga la aplicación en primer plano y vuelva a conectarse."</string>
     <string name="text_952f7300de0a7bd9" formatted="false">"La conexión en segundo plano ha finalizado; vuelva a conectarse."</string>
     <string name="text_da904f715e1cff87" formatted="false">"El servicio de conexión en segundo plano se detuvo; vuelva a conectarse."</string>
-    <string name="text_0812359e18082071" formatted="false">"Las nuevas vistas previas aún se guardarán en conexiones posteriores."</string>
+    <string name="text_0812359e18082071" formatted="false">" Las nuevas vistas previas aún se guardarán en conexiones posteriores."</string>
     <string name="text_b9086662b1df1f20" formatted="false">"En línea"</string>
     <string name="text_39f2f444a042643e" formatted="false">"Complete el nombre del host o la dirección IPv4, sin protocolo ni ruta"</string>
     <string name="text_473400815c0f687d" formatted="false">"Sonido"</string>
     <string name="text_ab5ca1fab212f4ca" formatted="false">"Copiar texto remoto"</string>
+    <string name="text_c92269b2039e7aa3" formatted="false">"Mantenga siempre una resolución más alta y reduzca la velocidad de fotogramas para garantizar la claridad de la imagen cuando el ancho de banda sea insuficiente."</string>
     <string name="text_7ff73de85ec16d15" formatted="false">"Cifrado de medios"</string>
     <string name="text_22dc6217af77bc37" formatted="false">"Letras y números"</string>
     <string name="text_9ca1cdaf831182e3" formatted="false">"Error en el almacenamiento seguro o en la inicialización del certificado. Inténtelo de nuevo o borre los datos de la aplicación."</string>
@@ -109,6 +114,8 @@
     <string name="text_1f672b9b18d18e87" formatted="false">"Conectado "</string>
     <string name="text_9c05d9d7fa1b0abd" formatted="false">"Conectado al servidor"</string>
     <string name="text_f9404bf335bc14cf" formatted="false">"Velocidad de fotogramas"</string>
+    <string name="text_9ae0c69e26db1d6a" formatted="false">"Fluidez"</string>
+    <string name="text_df544e46aa4d5c17" formatted="false">"Equilibrado"</string>
     <string name="text_3362e8fa7f65cc2f" formatted="false">"El archivo de licencia de la aplicación falta o está dañado; reinstale la aplicación."</string>
     <string name="text_3f2904435942cc0f" formatted="false">"La versión de desarrollo contiene modificaciones que aún no han sido publicadas. El siguiente enlace es el código fuente de la versión básica."</string>
     <string name="text_4338afaad52ea445" formatted="false">"Activar guardado"</string>
@@ -206,6 +213,8 @@
     <string name="text_5f76b2bf82dd2c5d" formatted="false">"Versión"</string>
     <string name="text_16410ee9663fad10" formatted="false">"Declaración de derechos de autor y licencia"</string>
     <string name="text_11de77e1e41e680f" formatted="false">"Teclado de computadora"</string>
+    <string name="text_20f57900234debd7" formatted="false">"Calidad"</string>
+    <string name="text_43b04aba53a54cf5" formatted="false">"Preferencia de vídeo"</string>
     <string name="text_82a5600c470179fa" formatted="false">"Latencia de vídeo"</string>
     <string name="text_33b458faaf967e15" formatted="false">"Configuración de vídeo"</string>
     <string name="text_afb5acdf8f07fadb" formatted="false">"Calidad de vídeo"</string>
@@ -240,6 +249,8 @@
     <string name="text_b6cd8dc78a0aa7dd" formatted="false">"Seguir puntero"</string>
     <string name="text_98bb56f75aa477fa" formatted="false">"Los botones del ratón virtual siguen al puntero"</string>
     <string name="text_2e567e3045bf92aa" formatted="false">"Invertir desplazamiento"</string>
+    <string name="text_6d34e03048a5c20a" formatted="false">"Capturar el ratón automáticamente a pantalla completa"</string>
+    <string name="text_ed8969ca7594f5ce" formatted="false">"La captura facilita los clics en los bordes del escritorio, pero puede cambiar la velocidad del puntero. Pulsa Ctrl+Alt+Enter para activarla o desactivarla."</string>
     <string name="text_7d1a4301da31092e" formatted="false">"Intercambiar Ctrl y Cmd"</string>
     <string name="text_537f1d58c460e682" formatted="false">"Mover el ratón virtual"</string>
     <string name="text_62c199f37bf95869" formatted="false">"La pantalla de privacidad remota se desbloqueó usando el acceso directo local. Bloquéelo nuevamente para restaurar la privacidad y deshabilitar el desbloqueo de accesos directos locales."</string>
@@ -258,7 +269,7 @@
     <string name="text_dd6c465847af1b60" formatted="false">"La contraseña de acceso es incorrecta, por favor vuelva a ingresarla."</string>
     <string name="text_defba1d2989bfab4" formatted="false">"Error en la verificación del certificado · Haga clic para intentar nuevamente"</string>
     <string name="text_44f3d4d52347095a" formatted="false">"Primero complete la autorización en línea"</string>
-    <string name="text_2a07ca002bc5093d" formatted="false">"Habilite el servicio del sistema CrossDesk en el extremo remoto y vuelva a intentarlo."</string>
+    <string name="text_2a07ca002bc5093d" formatted="false">"Habilite el servicio del sistema 清禾远控 en el extremo remoto y vuelva a intentarlo."</string>
     <string name="text_990fd23c62de5ccf" formatted="false">"Se agotó el tiempo de espera de la solicitud y no se ha confirmado el estado de la pantalla de privacidad de la computadora."</string>
     <string name="text_e5c8fa6dcf7b2a8b" formatted="false">"Espere a que se envíe el archivo actual."</string>
     <string name="text_9305d9d72b06110d" formatted="false">"Ingrese un puerto en el rango 1–65535"</string>
@@ -334,8 +345,10 @@
     <string name="text_ba9a792d063a8c86" formatted="false">", contraseña guardada"</string>
     <string name="text_f4c1f9d7896760a7" formatted="false">", recibir "</string>
     <string name="text_42237b5ec70c26f3" formatted="false">", haga clic en Reintentar"</string>
+    <string name="text_921c2bb28de554c2" formatted="false">"Ajustar a esta pantalla"</string>
     <string name="text_59c9dca5568a6cd3" formatted="false">"Resolución de la pantalla remota"</string>
     <string name="text_36e0073276c0e39f" formatted="false">"No compatible"</string>
+    <string name="text_5bea496f18071b39" formatted="false">"Ajustando el tamaño de la pantalla"</string>
     <string name="text_7b3440ad0f81b811" formatted="false">"Esperando confirmación del ordenador..."</string>
     <string name="text_728ea431051d269e" formatted="false">"Añada esta información de emparejamiento a la lista de confianza del dispositivo controlado y verifique la huella."</string>
     <string name="text_56a998ff5c730e20" formatted="false">"Información de este dispositivo"</string>
@@ -462,9 +475,11 @@
     <string name="text_ad676972388dd903" formatted="false">"Toca para seleccionar, pellizca para cambiar el tamaño y vuelve a tocar para editar"</string>
     <string name="text_ca7c055606bf477e" formatted="false">"Cambiar tamaño"</string>
     <string name="text_755651185711f539" formatted="false">"Toque nativo"</string>
+    <string name="text_17995f1b5a0ccc59" formatted="false">"Mostrar el teclado al tocar un campo de texto"</string>
     <string name="text_4e1449e7d5e50593" formatted="false">"Mostrar"</string>
     <string name="text_145219e726b87790" formatted="false">"Ocultar"</string>
     <string name="text_f803a49c79d910de" formatted="false">"Modo de control"</string>
+    <string name="text_fef27b8b80f7e489" formatted="false">"Modo de preferencia"</string>
     <string name="text_67fd1a79584af52f" formatted="false">"Ajustes de sesión"</string>
     <string name="text_d0b0efe140f0cc9b" formatted="false">"Valores predeterminados globales"</string>
     <string name="text_4feba0a7897ea788" formatted="false">"Usar ajustes específicos del dispositivo"</string>
@@ -544,6 +559,14 @@
     <string name="text_b2857363096ffd5e" formatted="false">"Descargando la actualización…"</string>
     <string name="text_10d4fb43153e08ea" formatted="false">"Preparando la instalación…"</string>
     <string name="text_c25686ae83767293" formatted="false">"No se pudo verificar el paquete de actualización. Descárgalo desde el sitio oficial para instalarlo manualmente."</string>
-    <string name="text_64cd6fc7a7333370" formatted="false">"Permite que CrossDesk instale aplicaciones desconocidas. Luego vuelve e inténtalo de nuevo."</string>
+    <string name="text_64cd6fc7a7333370" formatted="false">"Permite que 清禾远控 instale aplicaciones desconocidas. Luego vuelve e inténtalo de nuevo."</string>
     <string name="text_d1e5056462f19dab" formatted="false">"La actualización no se completó. Vuelva a intentarlo o instálelo manualmente."</string>
+    <string name="text_5e57c58892b37c70" formatted="false">"Encendido remoto"</string>
+    <string name="text_7d878a6fc612d77a" formatted="false">"ID del agente (vacío para envío local)"</string>
+    <string name="text_17838e237721df39" formatted="false">"Enviando solicitud…"</string>
+    <string name="text_9bc3c1143dd852ec" formatted="false">"Paquete enviado. Esperando al dispositivo…"</string>
+    <string name="text_77a4d15fc89ecd6b" formatted="false">"Error al enviar. Revise adaptador y subred."</string>
+    <string name="text_be900ccc5305eefc" formatted="false">"Agente no disponible. Revise permisos y versión del servidor."</string>
+    <string name="text_3b998d095d2dcfc7" formatted="false">"Tiempo agotado. Revise la alimentación y WoL."</string>
+    <string name="text_583d7fd572a7b5b3" formatted="false">"Revise MAC, IPv4 e ID."</string>
 </resources>

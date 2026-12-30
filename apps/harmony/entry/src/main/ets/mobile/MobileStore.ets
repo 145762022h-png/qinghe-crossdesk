@@ -9,16 +9,24 @@ import { image } from '@kit.ImageKit';
 import bridge from 'libcrossdesk.so';
 
 export interface SessionPreferences {
+  muted?: boolean;
+  clipboardSync?: boolean;
+  orbDockedLeft?: boolean;
+  orbVerticalFraction?: number;
+  autoKeyboard?: boolean;
   swapMacCtrlCmd?: boolean;
   relative: boolean; virtualMouseVisible: boolean; fixedMousePointer?: boolean; mouseBarFollowsPointer?: boolean;
   fixedPicture: boolean;
   gameMode: boolean; gameMouseVisible?: boolean; nativeTouch: boolean; autoRotate?: boolean; lockedLandscape?: boolean; invertWheel?: boolean;
-  defaultQuality: number; defaultRate: number;
+  videoPreference?: number; defaultQuality: number; defaultRate: number;
 }
+export interface WakeProfile { mac: string; ip: string; proxy?: string; }
 export interface RecentDevice {
+  wake?: WakeProfile;
   sessionPreferences?: SessionPreferences;
   id: string; name: string; alias: string; groups: string[];
-  platform: string; remember: boolean; preview: string; credentialRef?: string; fingerprint?: string;
+  platform: string; remember: boolean; savedPasswordRejected?: boolean;
+  preview: string; credentialRef?: string; fingerprint?: string;
 }
 export class MobileStore {
   private static trustLoading?: Promise<string>;
@@ -50,9 +58,14 @@ export class MobileStore {
     this.data.putSync('fixedMousePointer', pinned);
     this.put('mouseBarFollowsPointer', follows);
   }
+  setOrbPlacement(left: boolean, fraction: number): void {
+    this.data.putSync('orbDockedLeft', left);
+    this.put('orbVerticalFraction', fraction);
+  }
   number(key: string, fallback: number): number { const value = this.data.getSync(key, fallback); return typeof value === 'number' ? value : fallback; }
   put(key: string, value: string | number | boolean): void { this.data.putSync(key, value); this.data.flushSync(); }
   static scope(server: string, port: number): string { return `${server.trim().toLowerCase().replace(/\.$/, '')}:${port}`; }
+  static microphoneKey(scope: string, id: string): string { return `microphone:${JSON.stringify([scope, id])}`; }
   static async hash(value: string): Promise<string> {
     const md = cryptoFramework.createMd('SHA256'); await md.update({ data: new util.TextEncoder().encodeInto(value) });
     const digest = await md.digest(); return Array.from(digest.data).map((b: number) => b.toString(16).padStart(2, '0')).join('');
@@ -131,6 +144,13 @@ export class MobileStore {
     return blank === (password === '') && !password.includes('\0') &&
       new util.TextEncoder().encodeInto(password).length <= 1024;
   }
+  rejectSavedPassword(scope: string, id: string): void {
+    const entries = this.recent(scope);
+    const device = entries.find((d: RecentDevice) => d.id === id);
+    if (!device?.remember || device.savedPasswordRejected) return;
+    device.savedPasswordRejected = true;
+    this.put(`recent:${scope}`, JSON.stringify(entries));
+  }
   async editPassword(scope: string, id: string, lock: boolean, password: string, blank: boolean): Promise<string> {
     const device = this.recent(scope).find((d: RecentDevice) => d.id === id);
     if (!device) return tr("保存失败，请重试");
@@ -156,11 +176,12 @@ export class MobileStore {
     } else {
       await this.saveSecret('password:' + scope + ':' + id, password);
     }
-    if (!device.remember) {
+    if (!device.remember || device.savedPasswordRejected) {
       const entries = this.recent(scope);
       const updated = entries.find((d: RecentDevice) => d.id === id);
       if (!updated) return tr("保存失败，请重试");
       updated.remember = true;
+      updated.savedPasswordRejected = false;
       this.put('recent:' + scope, JSON.stringify(entries));
     }
     return '';
@@ -182,10 +203,12 @@ export class MobileStore {
       return;
     }
     const old = this.recent(scope), previous = old.find((d: RecentDevice) => d.id === device.id);
+    device.savedPasswordRejected = false;
     device.preview = previous?.preview ?? '';
     device.alias = previous?.alias ?? '';
     device.groups = previous?.groups ?? [];
     device.sessionPreferences = previous?.sessionPreferences;
+    device.wake = previous?.wake;
     if (device.name === device.id && previous) device.name = previous.name;
     const next = [device, ...old.filter((d: RecentDevice) => d.id !== device.id)].slice(0, 20);
     try {
@@ -209,6 +232,14 @@ export class MobileStore {
     device.sessionPreferences = settings;
     this.put(`recent:${scope}`, JSON.stringify(entries));
     return true;
+  }
+  wakeProfile(scope: string, id: string, profile: WakeProfile, learned: boolean): void {
+    const entries = this.recent(scope);
+    const device = entries.find((d: RecentDevice) => d.id === id);
+    if (!device || (learned && device.wake?.mac)) return;
+    device.wake = { mac: profile.mac, ip: profile.ip,
+      proxy: learned ? device.wake?.proxy : profile.proxy };
+    this.put('recent:' + scope, JSON.stringify(entries));
   }
   metadata(scope: string, id: string, name: string, platform: string): void {
     const entries = this.recent(scope);
@@ -239,6 +270,7 @@ export class MobileStore {
     this.revision(scope, id);
     const old = this.recent(scope), ref = old.find((d: RecentDevice) => d.id === id)?.credentialRef;
     this.put(`recent:${scope}`, JSON.stringify(old.filter((d: RecentDevice) => d.id !== id)));
+    this.remove(MobileStore.microphoneKey(scope, id));
     await this.removeSecret(MobileStore.windowsKey(scope, id));
     if (ref) await this.removeSecret(`domain-v1:${scope}:${id}:${ref}`);
     await this.removeSecret(`password:${scope}:${id}`);
@@ -261,6 +293,26 @@ export class MobileStore {
   discardOutgoing(path: string): void {
     if (!path.startsWith(`${this.directory}/outgoing/`) || path.substring(this.directory.length + 10).includes('/')) return;
     try { fs.unlinkSync(path); } catch { /* Already removed. */ }
+  }
+  // Only sample the decoded video surface during display handover, never the full screen.
+  static async hasVideoContent(surface: string): Promise<boolean> {
+    let frame: image.PixelMap | undefined;
+    let sample: image.PixelMap | undefined;
+    try {
+      frame = await image.createPixelMapFromSurface(surface);
+      const size = (await frame.getImageInfo()).size;
+      sample = await frame.createScaledPixelMap(24 / size.width, 16 / size.height);
+      const pixels = new Uint8Array(sample.getPixelBytesNumber());
+      await sample.readPixelsToBuffer(pixels.buffer);
+      for (let i = 0; i + 3 < pixels.length; i += 4) {
+        if (pixels[i] > 8 || pixels[i + 1] > 8 || pixels[i + 2] > 8) return true;
+      }
+    } catch { /* Surface replacement can invalidate a readback. */ }
+    finally {
+      if (sample) sample.release();
+      if (frame) frame.release();
+    }
+    return false;
   }
   async savePreview(scope: string, id: string, raw: string, surface?: string, valid: () => boolean = () => true): Promise<boolean> {
     if (!raw.startsWith(`${this.previewDirectory}/preview-`) || !/^preview-[0-9]+-[0-9]+\.rgba$/.test(raw.substring(this.previewDirectory.length + 1))) return false;

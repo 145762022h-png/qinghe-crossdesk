@@ -14,7 +14,7 @@
 namespace crossdesk {
 
 constexpr uint32_t kPrivacyBandMagic = 0x43534231;
-constexpr uint32_t kPrivacyBandVersion = 5;
+constexpr uint32_t kPrivacyBandVersion = 7;
 constexpr UINT kPrivacyTextChanged = WM_APP + 72;
 constexpr DWORD kPrivacyWindowBand = 18;  // ZBID_ABOVELOCK_UX, current desktop.
 constexpr size_t kPrivacyMaxMonitors = 64;
@@ -44,7 +44,13 @@ struct PrivacyBandShared {
   wchar_t operation[128]{};
   wchar_t unlock_hint[128]{};
   wchar_t locked_hint[128]{};
-  volatile LONG cover_style = static_cast<LONG>(PrivacyCoverStyle::unlock_hint);
+  volatile LONG cover_style = 0;  // Low word: PrivacyCoverStyle, high word: shortcut.
+  volatile LONG wallpaper_seq = 0;
+  LONG wallpaper_enabled = 1;
+  LONG wallpaper_fit = 0;
+  LONG wallpaper_show_branding = 0;
+  LONG wallpaper_show_unlock_hint = 0;
+  wchar_t wallpaper_image_path[520]{};
   uint32_t count = 0;
   PrivacyBandWindow windows[kPrivacyMaxMonitors]{};
 };

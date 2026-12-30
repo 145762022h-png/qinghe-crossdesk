@@ -4,17 +4,20 @@ import { ControlStyle, ButtonStyle } from "common.slint";
 import { UiTheme } from "ui_theme.slint";
 
 export global WorkbenchStyle {
-    out property <color> canvas: UiTheme.pick(#edf2f8, #18191b);
+    out property <color> canvas: UiTheme.pick(#f4f7fb, #0b1118);
+    out property <brush> canvas-brush: UiTheme.dark
+        ? @linear-gradient(155deg, #0c1522 0%, #0b1118 55%, #0e161d 100%)
+        : @linear-gradient(155deg, #eaf3fd 0%, #f4f7fb 46%, #f8f6f2 100%);
     out property <color> surface: UiTheme.surface;
-    out property <color> field-surface: UiTheme.pick(#f5f7fb, #1e1f22);
+    out property <color> field-surface: UiTheme.pick(#f1f5fa, #172130);
     out property <color> hover-surface: ControlStyle.hover;
     out property <color> pressed-surface: ControlStyle.pressed;
     out property <color> separator: UiSurface.separator;
-    out property <color> text: UiTheme.primary-text(#1c2940);
-    out property <color> muted: UiTheme.pick(#69788e, #9da1aa);
-    out property <color> muted-text: UiTheme.secondary-text(#5f6b7a);
+    out property <color> text: UiTheme.primary-text(#0f172a);
+    out property <color> muted: UiTheme.pick(#64748b, #8fa1b8);
+    out property <color> muted-text: UiTheme.secondary-text(#526074);
     out property <color> accent: UiSurface.focus;
-    out property <color> success: UiTheme.pick(#18835a, #68d69e);
+    out property <color> success: UiTheme.pick(#0d8a55, #34d399);
 }
 
 // Instantiate while the anchor is hovered or keyboard-focused.
@@ -68,6 +71,8 @@ export component WorkbenchButton inherits FlatSurface {
     in property <string> tooltip;
     in property <bool> tooltip-above: false;
     in property <bool> tooltip-align-left: false;
+    in property <length> tooltip-width: 260px;
+    in property <length> tooltip-right-offset: 0px;
     in property <bool> tooltip-suppressed: false;
     in property <color> icon-color: root.destructive ? white : root.primary
         ? (root.soft && !touch.has-hover && !root.show-focus ? WorkbenchStyle.accent : white)
@@ -103,10 +108,12 @@ export component WorkbenchButton inherits FlatSurface {
         : root.soft
         ? (root.primary
             ? (touch.pressed ? ButtonStyle.selected-pressed
-                : touch.has-hover || root.show-focus ? ButtonStyle.selected : UiTheme.pick(#dce7ff, #243655))
+                : touch.has-hover || root.show-focus ? ButtonStyle.selected : UiTheme.pick(#eaf2ff, #172a45))
             : (touch.pressed ? root.pressed-background : touch.has-hover ? root.hover-background : root.normal-background))
         : root.primary
-        ? (touch.pressed ? ButtonStyle.selected-pressed : touch.has-hover ? ButtonStyle.selected-hover : ButtonStyle.selected)
+        ? (touch.pressed ? ButtonStyle.selected-pressed
+            : touch.has-hover ? (UiTheme.dark ? @linear-gradient(180deg, #60a5fa 0%, #3b82f6 100%) : @linear-gradient(180deg, #1568d8 0%, #0c56c0 100%))
+            : (UiTheme.dark ? @linear-gradient(180deg, #3b82f6 0%, #2563eb 100%) : @linear-gradient(180deg, #1b72e8 0%, #0f62d6 100%)))
         : (touch.pressed ? root.pressed-background : touch.has-hover ? root.hover-background : root.quiet ? transparent : root.normal-background);
     opacity: root.enabled ? 1 : 0.45;
     animate background, outline-color { duration: 120ms; }
@@ -180,7 +187,8 @@ export component WorkbenchButton inherits FlatSurface {
         }
     }
     if root.tooltip-active: WorkbenchTooltip {
-        x: root.tooltip-align-left ? 0px : min(0px, root.width - self.width);
+        width-limit: root.tooltip-width;
+        x: root.tooltip-align-left ? 0px : min(0px, root.width + root.tooltip-right-offset - self.width);
         y: root.tooltip-above ? -self.height - self.anchor-gap : root.height + self.anchor-gap;
         text: root.hover-label;
     }
@@ -229,4 +237,7 @@ export component WorkbenchCard inherits FlatSurface {
     background: WorkbenchStyle.surface;
     outline-color: UiSurface.edge;
     border-radius: UiRadius.surface;
+    drop-shadow-blur: UiTheme.dark ? 0px : 14px;
+    drop-shadow-offset-y: UiTheme.dark ? 0px : 3px;
+    drop-shadow-color: #0f172a0b;
 }

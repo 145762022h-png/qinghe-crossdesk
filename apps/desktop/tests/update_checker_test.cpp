@@ -79,6 +79,27 @@ bool TestAsyncAndSchedule() {
   return ok;
 }
 
+bool TestCustomIntervalAndRestore() {
+  int calls = 0;
+  UpdateChecker checker("1.0.0", [&]() -> crossdesk::UpdateCheckResult {
+    ++calls;
+    return VersionInfo{"1.1.0"};
+  }, 15min);
+  const TimePoint now{};
+  checker.Poll(now);
+  bool ok = Complete(checker, now);
+  checker.Poll(now + 15min - 1ms);
+  ok &= Expect("no early enterprise check", checker.status() == Status::Available);
+  checker.Poll(now + 15min);
+  ok &= Complete(checker, now + 15min);
+  ok &= Expect("custom interval", calls == 2);
+  ok &= Expect("restore throttled", !checker.CheckOnRestore(now + 20min - 1ms));
+  ok &= Expect("restore allowed at five minutes", checker.CheckOnRestore(now + 20min));
+  ok &= Expect("restores share an active request", !checker.CheckOnRestore(now + 25min));
+  ok &= Complete(checker, now + 20min);
+  return ok && Expect("one restore request", calls == 3);
+}
+
 bool TestRetryAndCachedResult() {
   int calls = 0;
   UpdateChecker checker(
@@ -156,6 +177,7 @@ bool TestStopDuringFetch() {
 
 int main() {
   bool ok = TestAsyncAndSchedule();
+  ok &= TestCustomIntervalAndRestore();
   ok &= TestRetryAndCachedResult();
   ok &= TestStopDuringFetch();
   return ok ? 0 : 1;

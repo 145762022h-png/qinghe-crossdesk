@@ -1,4 +1,5 @@
 #include <winver.h>
+#pragma code_page(65001)
 
 #ifndef CROSSDESK_VERSION_STRING
 #define CROSSDESK_VERSION_STRING "0.0.0"
@@ -37,13 +38,13 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "CompanyName", "CrossDesk\0"
+            VALUE "CompanyName", L"\x6e05\x79be\x6c47\x521b\x79d1\x6280\x6709\x9650\x516c\x53f8\0"
             VALUE "FileDescription", CROSSDESK_FILE_DESCRIPTION "\0"
             VALUE "FileVersion", CROSSDESK_VERSION_STRING "\0"
             VALUE "InternalName", CROSSDESK_ORIGINAL_FILENAME "\0"
             VALUE "LegalCopyright", "Copyright (C) CrossDesk contributors\0"
             VALUE "OriginalFilename", CROSSDESK_ORIGINAL_FILENAME "\0"
-            VALUE "ProductName", "CrossDesk\0"
+            VALUE "ProductName", L"\x6e05\x79be\x8fdc\x63a7\0"
             VALUE "ProductVersion", CROSSDESK_VERSION_STRING "\0"
         END
     END

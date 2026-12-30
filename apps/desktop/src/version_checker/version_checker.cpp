@@ -30,6 +30,12 @@ namespace {
 
 using namespace std::chrono_literals;
 
+#if defined(QINGHE_ENTERPRISE)
+inline constexpr char kFallbackSite[] = "https://remote.4qi.cn/";
+#else
+inline constexpr char kFallbackSite[] = "https://crossdesk.cn";
+#endif
+
 size_t AppendManifest(char* data, size_t size, size_t count, void* context) {
   auto& body = *static_cast<std::string*>(context);
   constexpr size_t kMaxManifestBytes = 1024 * 1024;
@@ -146,7 +152,7 @@ UpdateCheckResult ParseManifest(const std::string& body) {
 #if defined(__OHOS__)
       // A Linux package cannot be installed by Harmony's package manager.
       // Until the manifest has a Harmony artifact, use the release website.
-      info->download_url = "https://crossdesk.cn";
+      info->download_url = kFallbackSite;
 #elif defined(__linux__)
       std::string architecture;
 #if defined(__x86_64__)
@@ -172,7 +178,7 @@ UpdateCheckResult ParseManifest(const std::string& body) {
       info->download_url = updater::DownloadUrl(manifest.dump(), platform, info->version);
 #endif
 #if !CROSSDESK_PORTABLE
-      if (updater::DownloadUrl(manifest.dump(), platform, info->version) != "https://crossdesk.cn")
+      if (updater::DownloadUrl(manifest.dump(), platform, info->version) != kFallbackSite)
         info->update_envelope = updater::SignedDownload(manifest.dump(), platform);
 #endif
 #endif

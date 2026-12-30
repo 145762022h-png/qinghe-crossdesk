@@ -24,6 +24,14 @@ final class RemoteShortcuts {
             this.modifiers=modifiers.clone();this.service=service;this.custom=custom;
         }
         String title(){return custom?name:L10n.tr(name);}
+        String shortTitle(){
+            if(custom)return name;
+            return switch(name){
+                case "切换窗口"->L10n.tr("切窗口");
+                case "显示桌面"->L10n.tr("桌面");
+                default->title();
+            };
+        }
         String chord(){List<String> parts=new ArrayList<>();for(int modifier:modifiers)parts.add(modifierName(modifier,platform));parts.add(keyName(key,platform));return String.join(" + ",parts);}
     }
     private final SharedPreferences preferences;
@@ -77,8 +85,11 @@ final class RemoteShortcuts {
     }
     List<String> pins(String os){
         List<String> result=new ArrayList<>();String stored=preferences.getString("pins_"+platform(os),null);
-        if(stored==null)stored="[\"esc\",\"tab\",\"copy\",\"paste\"]";
-        try{JSONArray array=new JSONArray(stored);for(int i=0;i<array.length()&&result.size()<MAX_PINNED;i++){String id=array.optString(i);if(!id.isEmpty()&&!result.contains(id))result.add(id);}}catch(Exception ignored){result.addAll(Arrays.asList("esc","tab","copy","paste"));}
+        String fallback="windows".equals(platform(os))?"[\"esc\",\"switch\",\"copy\",\"paste\",\"desktop\"]":"[\"esc\",\"tab\",\"copy\",\"paste\"]";
+        if(stored==null)stored=fallback;
+        try{JSONArray array=new JSONArray(stored);for(int i=0;i<array.length()&&result.size()<MAX_PINNED;i++){String id=array.optString(i);if(!id.isEmpty()&&!result.contains(id))result.add(id);}}catch(Exception ignored){
+            result.addAll("windows".equals(platform(os))?Arrays.asList("esc","switch","copy","paste","desktop"):Arrays.asList("esc","tab","copy","paste"));
+        }
         List<Item> available=items(os);result.removeIf(id->available.stream().noneMatch(item->item.id.equals(id)));
         return result;
     }

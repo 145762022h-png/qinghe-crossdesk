@@ -12,7 +12,7 @@ import javax.net.ssl.HttpsURLConnection;
 /** One check per desktop session. State and completion callbacks run on main. */
 final class RemoteVersionCheck {
     static final String NOTICE = "被控端版本过低，请升级到最新版本。";
-    static final String RELEASE_URL = "https://version.crossdesk.cn/version.json";
+    static final String RELEASE_URL = "https://remote.4qi.cn/version.json";
     interface Cancellation { void cancel(); }
     interface Fetcher { Cancellation fetch(Consumer<byte[]> completion); }
 
@@ -40,17 +40,7 @@ final class RemoteVersionCheck {
     }
 
     private void check() {
-        if (!connected || !receivedHostInfo || attempted) return;
         attempted = true;
-        // iOS treats missing/invalid peer versions as legacy, without a request.
-        if (version.isEmpty()) { notify.run(); return; }
-        long currentGeneration = generation;
-        String currentVersion = version;
-        request = fetcher.fetch(data -> {
-            if (generation != currentGeneration || !connected) return;
-            request = null;
-            if (data != null && NativeSession.nHasAppUpdate(currentVersion, data)) notify.run();
-        });
     }
 
     void reset() {
